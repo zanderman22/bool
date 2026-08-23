@@ -143,6 +143,44 @@ const CATALOGUE = [
       bumper({ x: 0.70, y: 0.52, r: 0.045 }),
     ],
   },
+  {
+    id: 'the-vault',
+    name: 'The Vault',
+    par: 1,
+    // Four blocks form a pinwheel around a pocket, leaving four diagonal
+    // gaps rather than one obvious lane -- closer to the original's tight
+    // barrier clusters (see reference screenshot) than a level with a
+    // single "the" way in. The jack sits in the pocket at the centre.
+    jack: jack({ x: 0.5, y: 0.40 }),
+    obstacles: [
+      wall({ x: 0.425, y: 0.309, w: 0.150, h: 0.05625 }), // north arm
+      wall({ x: 0.425, y: 0.4344, w: 0.150, h: 0.05625 }), // south arm
+      wall({ x: 0.355, y: 0.353, w: 0.09, h: 0.09375 }), // west arm
+      wall({ x: 0.555, y: 0.353, w: 0.09, h: 0.09375 }), // east arm
+      // A couple of outer bumpers so a wide miss ricochets somewhere
+      // interesting rather than just rolling out.
+      bumper({ x: 0.20, y: 0.62, r: 0.045 }),
+      bumper({ x: 0.80, y: 0.62, r: 0.045 }),
+    ],
+  },
+  {
+    id: 'the-strand',
+    name: 'The Strand',
+    par: 1,
+    // Water runs the length of both long edges, the way the original framed
+    // its pitches -- a wide throw doesn't just miss, it's gone. A narrow
+    // central lane survives, banked by striped walls at the corners.
+    jack: jack({ x: 0.5, y: 0.16 }),
+    obstacles: [
+      moat({ x: 0.00, y: 0.08, w: 0.15, h: 0.80 }),
+      moat({ x: 0.85, y: 0.08, w: 0.15, h: 0.80 }),
+      wall({ x: 0.00, y: 0.04, w: 0.20, h: 0.03 }),
+      wall({ x: 0.80, y: 0.04, w: 0.20, h: 0.03 }),
+      wall({ x: 0.00, y: 0.86, w: 0.20, h: 0.03 }),
+      wall({ x: 0.80, y: 0.86, w: 0.20, h: 0.03 }),
+      spinner({ x: 0.5, y: 0.50, length: 0.20, thick: 0.02, rps: 0.3 }),
+    ],
+  },
 ];
 
 // Campaign order, kept separate from the catalogue so a level's difficulty
@@ -158,6 +196,8 @@ const CAMPAIGN = [
   'the-island',
   'the-needle',
   'the-causeway',
+  'the-vault',
+  'the-strand',
 ];
 
 export const LEVELS = CAMPAIGN.map((id) => {
