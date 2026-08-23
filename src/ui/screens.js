@@ -12,6 +12,9 @@ export function showScreen(name) {
     document.getElementById(`screen-${id}`).classList.toggle('hidden', id !== name);
   }
   document.getElementById('hud').classList.toggle('hidden', HUD_HIDDEN.has(name));
+  // Same visibility as the HUD: not before a match exists, but shown
+  // throughout live play, not just between ends.
+  document.getElementById('btnQuitGame').classList.toggle('hidden', HUD_HIDDEN.has(name));
 }
 
 export const hideScreens = () => showScreen(null);

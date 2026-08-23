@@ -108,6 +108,29 @@ canvas {
   white-space: nowrap;
 }
 
+/* ---------------- Leave match ---------------- */
+
+.hud-quit {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  opacity: 0.75;
+  transition: opacity 0.15s;
+}
+.hud-quit:active { opacity: 1; }
+
 /* ---------------- Banner ---------------- */
 
 .banner {

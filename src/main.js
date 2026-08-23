@@ -243,6 +243,7 @@ function quitToSetup() {
 }
 $('btnQuit').onclick = quitToSetup;
 $('btnQuit2').onclick = quitToSetup;
+$('btnQuitGame').onclick = quitToSetup;
 
 $('btnLocal').addEventListener('pointerenter', revealSecondName);
 $('name1').addEventListener('focus', revealSecondName);

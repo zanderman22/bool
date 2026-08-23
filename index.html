@@ -12,6 +12,11 @@
 
 <canvas id="c"></canvas>
 
+<!-- Leave match: only shown while a match is actually in progress (same
+     visibility as the HUD below) -- the "Main menu" buttons on the
+     end-of-end/match-over screens only cover the gaps between ends. -->
+<button id="btnQuitGame" class="hud-quit hidden" aria-label="Leave match">✕</button>
+
 <!-- Bottom HUD -->
 <div id="hud" class="hud hidden">
   <div class="side" id="side1">
