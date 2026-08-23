@@ -188,6 +188,8 @@ const CATALOGUE = [
 // sit in the file. Ordering here follows the measured success-basin sizes
 // reported by `npm run tune`, easiest first.
 const CAMPAIGN = [
+  'the-vault',
+  'the-strand',
   'the-gate',
   'the-bank',
   'the-mill',
@@ -196,8 +198,6 @@ const CAMPAIGN = [
   'the-island',
   'the-needle',
   'the-causeway',
-  'the-vault',
-  'the-strand',
 ];
 
 export const LEVELS = CAMPAIGN.map((id) => {
