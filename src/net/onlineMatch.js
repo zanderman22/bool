@@ -19,7 +19,8 @@
 import { createMatch, replay } from '../game/match.js';
 import { LEVELS } from '../levels/levels.js';
 import { supabase } from './client.js';
-import { enterOnlineMatch, applyRemoteShot } from '../main.js';
+import { enterOnlineMatch, applyRemoteShot, receiveRemoteAim, receiveRemoteReaction } from '../main.js';
+import { createLiveLink } from './live.js';
 
 function levelIndexFor(levelId) {
   const i = LEVELS.findIndex((l) => l.id === levelId);
@@ -136,6 +137,18 @@ export async function startOnlineMatch({ matchId, levelId, roomCode, mySeat, nam
     )
     .subscribe();
 
+  // The live link (net/live.js): the opponent's aim and reactions, as
+  // ephemeral broadcast on a channel of its own. Deliberately separate from
+  // the shots channel above, and wrapped so that nothing going wrong here --
+  // a refused channel, a library change -- can stop the match itself.
+  let live = null, liveChannel = null;
+  try {
+    liveChannel = supabase.channel(`match-live:${matchId}`, { config: { broadcast: { self: false } } });
+    live = createLiveLink(liveChannel, { onAim: receiveRemoteAim, onReact: receiveRemoteReaction });
+  } catch (e) {
+    console.warn('[bool] live link unavailable; playing without it', e);
+  }
+
   // Reconnect (build-order step 6): a fresh match has no shots yet, so this
   // is a no-op there. Otherwise -- a refresh mid-match, on either device --
   // rebuild exactly where play left off via replay(), the same function the
@@ -171,7 +184,12 @@ export async function startOnlineMatch({ matchId, levelId, roomCode, mySeat, nam
     onLocalAdvance,
     onRematch,
     onMatchOver,
-    cleanup: () => supabase.removeChannel(channel),
+    sendAim: (aim) => live?.sendAim(aim),
+    sendReact: (i) => live?.sendReact(i) ?? false,
+    cleanup: () => {
+      supabase.removeChannel(channel);
+      if (liveChannel) { try { supabase.removeChannel(liveChannel); } catch { /* already gone */ } }
+    },
   });
   drain(); // flush anything that arrived while the fetch above was in flight
 }

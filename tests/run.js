@@ -13,6 +13,7 @@ import { LEVELS, levelAt } from '../src/levels/levels.js';
 import { scoreEnd, scoreSolo } from '../src/game/scoring.js';
 import { createMatch, applyShot, replay, nextThrower, updateMatch, nextEnd } from '../src/game/match.js';
 import { leadState, revealEntries } from '../src/game/measure.js';
+import { createLiveLink, validAim, REACTIONS } from '../src/net/live.js';
 import { endShots, rewindToLastShot, encodeReplay, decodeReplay, evaluateShot } from '../src/game/replays.js';
 
 let passed = 0, failed = 0;
@@ -473,6 +474,75 @@ test('evaluateShot judges a throw without touching the world', () => {
   assert(d > 0, 'returns a distance (or Infinity)');
   eq(positions(m.world), before, 'the live world is unchanged');
   eq(m.world.balls.length, 1, 'no boule was added to the live world');
+});
+
+// ---------------------------------------------------------------------------
+// The live link (opponent's aim and reactions)
+// ---------------------------------------------------------------------------
+
+/** A stand-in for a Supabase Realtime channel: records sends, lets a test deliver. */
+function fakeChannel() {
+  const handlers = {}, sent = [];
+  const ch = {
+    sent,
+    on(type, { event }, fn) { handlers[event] = fn; return ch; },
+    subscribe(cb) { ch.status = cb; return ch; },
+    send(msg) { sent.push(msg); return Promise.resolve('ok'); },
+    deliver(event, payload) { handlers[event]({ payload }); },
+  };
+  return ch;
+}
+
+test('the live link sends nothing until joined, then throttles aim', () => {
+  const ch = fakeChannel();
+  let t = 0;
+  const link = createLiveLink(ch, { onAim() {}, onReact() {}, now: () => t });
+  const aim = { active: true, angle: -1.23456789, power: 0.5 };
+  link.sendAim(aim);
+  eq(ch.sent.length, 0, 'not joined yet');
+  ch.status('SUBSCRIBED');
+  link.sendAim(aim); t = 50; link.sendAim(aim); t = 100; link.sendAim(aim);
+  eq(ch.sent.length, 1, 'one update inside the throttle window');
+  t = 130; link.sendAim(aim);
+  eq(ch.sent.length, 2, 'next update once the window has passed');
+  eq(ch.sent[0].payload.a, -1.235, 'angle rounded for the wire');
+  t = 135; link.sendAim({ active: false, power: 0 });
+  eq(ch.sent.length, 3, 'letting go is sent at once, not throttled');
+  eq(ch.sent[2].payload.on, false, 'as an "off"');
+  link.sendAim(null); link.sendAim(null);
+  eq(ch.sent.length, 3, 'and only once');
+});
+
+test('the live link ignores malformed aim and reactions', () => {
+  const ch = fakeChannel();
+  const aims = [], reacts = [];
+  createLiveLink(ch, { onAim: (a) => aims.push(a), onReact: (i) => reacts.push(i) });
+  ch.deliver('aim', { on: true, a: -1.5, p: 0.4 });
+  ch.deliver('aim', { on: true, a: 'x', p: 0.4 });
+  ch.deliver('aim', { on: true, a: 1, p: Infinity });
+  ch.deliver('aim', null);
+  ch.deliver('aim', { on: true, a: 1, p: 7 });
+  eq(aims.length, 2, 'only well-formed aims get through');
+  eq(aims[1].power, 1, 'power is clamped');
+  eq(validAim({ on: false }).on, false, 'an "off" needs no numbers');
+  ch.deliver('react', { i: 1 });
+  ch.deliver('react', { i: 99 });
+  ch.deliver('react', { i: '<img>' });
+  ch.deliver('react', undefined);
+  eq(reacts.join(','), '1', 'only a known reaction index gets through');
+  eq(REACTIONS.length, 5, 'five reactions');
+});
+
+test('reactions cannot be mashed', () => {
+  const ch = fakeChannel();
+  let t = 0;
+  const link = createLiveLink(ch, { onAim() {}, onReact() {}, now: () => t });
+  ch.status('SUBSCRIBED');
+  eq(link.sendReact(0), true, 'first goes');
+  t = 300; eq(link.sendReact(1), false, 'too soon');
+  t = 800; eq(link.sendReact(1), true, 'after the gap');
+  eq(link.sendReact(42), false, 'unknown reaction refused');
+  eq(ch.sent.length, 2, 'two sent');
 });
 
 // ---------------------------------------------------------------------------

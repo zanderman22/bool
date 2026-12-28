@@ -15,6 +15,7 @@ import { THEME, ownerColor } from './render/theme.js';
 import { findJack } from './game/world.js';
 import { rewindToLastShot, encodeReplay, decodeReplay, evaluateShot } from './game/replays.js';
 import { LEVELS } from './levels/levels.js';
+import { previewPath } from './game/predict.js';
 import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
@@ -55,7 +56,71 @@ let online = null;
 
 function endOnlineMatch() {
   if (online) { online.cleanup?.(); online = null; }
+  remoteAim.on = false;
+  remoteAim.view.active = false;
+  $('btnReact').classList.add('hidden');
+  $('reactTray').classList.add('hidden');
 }
+
+// --- the opponent, live ------------------------------------------------------
+//
+// Online, the other player's aim arrives a few times a second as broadcast
+// (src/net/live.js) and is eased toward here, so their boule draws back and
+// their line swings as they line the throw up. Purely something to watch: it
+// is never used to throw. The throw itself still arrives through the shot log.
+
+const remoteAim = {
+  on: false, angle: 0, power: 0, heardAt: 0,
+  view: { active: false, angle: 0, power: 0, dx: 0, dy: 0, path: [] },
+};
+
+export function receiveRemoteAim(a) {
+  remoteAim.on = a.on;
+  if (a.on) { remoteAim.angle = a.angle; remoteAim.power = a.power; }
+  remoteAim.heardAt = performance.now();
+}
+
+/** The opponent's aim to draw this frame, or null. */
+function remoteAimView(dt) {
+  const v = remoteAim.view;
+  const theirs = !!online && !!match && match.phase === 'aiming' && match.current !== online.myPlayer;
+  // Silence for a while means they stopped (or the link dropped): let go.
+  if (remoteAim.on && performance.now() - remoteAim.heardAt > 1500) remoteAim.on = false;
+  if (!theirs || !remoteAim.on) { v.active = false; v.power = 0; return null; }
+
+  const k = 1 - Math.exp(-dt * 14);
+  if (!v.active) { v.angle = remoteAim.angle; v.active = true; }
+  // Ease the angle the short way round.
+  let d = remoteAim.angle - v.angle;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  v.angle += d * k;
+  v.power += (remoteAim.power - v.power) * k;
+  v.path = v.power > 0.02 ? previewPath(match.world, v.angle, v.power) : [];
+  return v;
+}
+
+const FLOAT_MS = 1700;
+
+/** Float a reaction up from a player's side of the HUD. */
+function floatReaction(player, i) {
+  const side = $(player === 2 ? 'side2' : 'side1').getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'react-float';
+  el.textContent = REACTION_SET[i] || '';
+  el.style.left = `${side.left + side.width / 2}px`;
+  el.style.top = `${side.top}px`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), FLOAT_MS);
+}
+
+export function receiveRemoteReaction(i) {
+  if (!online || !match || inMenu()) return;
+  floatReaction(online.myPlayer === 1 ? 2 : 1, i);
+}
+
+// Mirrors net/live.js's REACTIONS. Kept here too so that main.js need not
+// statically import anything under src/net (see the bundler note below).
+const REACTION_SET = ['👏', '😮', '😂', '😬', '🔥'];
 
 const canShoot = () =>
   !!match && !inMenu() && !watch && !rerun &&
@@ -128,7 +193,10 @@ function frame(now) {
     updateReady(fx, match, dt, aim.aim.active || reducedMotion());
     const taken = updateLead(fx, match, dt, !!reveal);
     if (taken) sound.leadTaken(taken);
-    renderer.draw(match, watch?.throwing?.aim || aim.aim, fx, reveal);
+    // Online: tell the opponent where we are aiming, and show where they are.
+    online?.sendAim?.(canShoot() ? aim.aim : null);
+    const theirAim = remoteAimView(dt);
+    renderer.draw(match, watch?.throwing?.aim || theirAim || aim.aim, fx, reveal);
     updateHud(match, hudView());
   }
 }
@@ -509,7 +577,7 @@ function showMatchOver() {
 // points where it touches this module's private `match`/`online` state, so
 // it never needs main.js's internals beyond what's exported here.
 
-export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup }) {
+export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup, sendAim, sendReact }) {
   endOnlineMatch(); // replace any previous online session first (e.g. a rematch's new match)
   match = m;
   reveal = null;
@@ -518,7 +586,8 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
   // end still queued in world.events. They are history, not something
   // happening now -- drop them rather than voice and draw them all at once.
   match.world.events.length = 0;
-  online = { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup };
+  online = { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup, sendAim, sendReact };
+  $('btnReact').classList.toggle('hidden', !sendReact);
   layout();
   // A freshly-started match always lands in 'aiming'. A *reconstructed* one
   // (reconnect, build-order step 6) can land here already past that -- e.g.
@@ -551,7 +620,15 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
 export function applyRemoteShot(shot) {
   if (!match) return null;
   const result = applyShot(match, shot);
-  if (result) updateHud(match);
+  if (result) {
+    // The opponent's throw: the same release our own throws get.
+    if (online && shot.player !== online.myPlayer) {
+      sound.thrown(shot.power);
+      releaseSling(fx, shot.angle, shot.power);
+      remoteAim.on = false;
+    }
+    updateHud(match);
+  }
   return result;
 }
 
@@ -624,6 +701,22 @@ $('btnLocal').addEventListener('pointerenter', revealSecondName);
 $('name1').addEventListener('focus', revealSecondName);
 function revealSecondName() { $('name2Field').classList.remove('hidden'); }
 
+// Reactions (online only): a small tray under the button.
+$('btnReact').onclick = () => $('reactTray').classList.toggle('hidden');
+REACTION_SET.forEach((emoji, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = emoji;
+  b.setAttribute('aria-label', `Send ${emoji}`);
+  b.onclick = () => {
+    $('reactTray').classList.add('hidden');
+    if (!online) return;
+    // Shown on our own side straight away; sent if the link allows.
+    if (online.sendReact?.(i)) floatReaction(online.myPlayer, i);
+  };
+  $('reactTray').appendChild(b);
+});
+
 const btnSound = $('btnSound');
 btnSound.onclick = () => sound.toggleMuted();
 sound.onMuteChange((muted) => {
@@ -675,4 +768,11 @@ window.__bool = {
   get demo() { return demo; },
   get rerun() { return rerun; },
   get watch() { return watch; },
+  // Test seams for the online-only visuals, which otherwise need two devices.
+  remoteAim: receiveRemoteAim,
+  remoteReact: receiveRemoteReaction,
+  pretendOnline(p) {
+    online = { myPlayer: p, onLocalShot: (s) => applyRemoteShot({ player: p, ...s }), sendReact: () => true };
+    $('btnReact').classList.remove('hidden');
+  },
 };
