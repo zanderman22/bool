@@ -13,6 +13,7 @@ import { LEVELS, levelAt } from '../src/levels/levels.js';
 import { scoreEnd, scoreSolo } from '../src/game/scoring.js';
 import { createMatch, applyShot, replay, nextThrower, updateMatch, nextEnd } from '../src/game/match.js';
 import { leadState, revealEntries } from '../src/game/measure.js';
+import { endShots, rewindToLastShot, encodeReplay, decodeReplay, evaluateShot } from '../src/game/replays.js';
 
 let passed = 0, failed = 0;
 const results = [];
@@ -407,6 +408,71 @@ test('reveal handles a shut-out, a void end and solo', () => {
   const s = revealEntries(solo, scoreSolo(solo, { par: 1 }), 'solo').entries;
   eq(s.length, 2, 'solo measures every boule');
   eq(s.filter((e) => e.scores).length, 1, 'only the boule inside the ring scores');
+});
+
+// ---------------------------------------------------------------------------
+// Replays (instant replay, share links, the demo player)
+// ---------------------------------------------------------------------------
+
+/** Play a scripted local match for `ends` ends and return it (left at endover). */
+function scriptedMatch(ends = 1) {
+  const m = createMatch({ mode: 'local' });
+  let k = 0;
+  for (let e = 0; e < ends; e++) {
+    if (e > 0) nextEnd(m);
+    while (m.phase === 'aiming') {
+      applyShot(m, { player: m.current, angle: -Math.PI / 2 + ((k * 37) % 11 - 5) * 0.03, power: 0.42 + ((k * 13) % 7) * 0.03 });
+      k++;
+      let guard = 0;
+      while (m.phase === 'simulating' && guard++ < 4000) updateMatch(m, 0.25);
+    }
+  }
+  return m;
+}
+const positions = (w) => w.balls.map((b) => `${b.owner}:${b.state}:${b.x}:${b.y}`).join('|');
+
+test('rewinding to the last throw and re-throwing reproduces the end exactly', () => {
+  const m = scriptedMatch(2);
+  eq(endShots(m).length, 6, 'six throws in a completed two-player end');
+  const r = rewindToLastShot(m);
+  assert(r, 'there is a throw to rewind to');
+  eq(r.match.world.balls.length, m.world.balls.length - 1, 'rewound to before the last boule');
+  applyShot(r.match, r.shot);
+  settle(r.match.world);
+  eq(positions(r.match.world), positions(m.world), 'identical final positions');
+  eq(rewindToLastShot(createMatch({ mode: 'local' })), null, 'nothing to rewind before the first throw');
+});
+
+test('a replay link round-trips the shot log bit for bit', () => {
+  const m = scriptedMatch(3);
+  const text = encodeReplay(m);
+  assert(/^[A-Za-z0-9_-]+$/.test(text), 'URL-safe');
+  const d = decodeReplay(text);
+  eq(d.log.length, m.log.length, 'shot count');
+  eq(d.levelIndex, 0, 'starting level');
+  assert(d.log.every((s, i) => s.player === m.log[i].player && s.angle === m.log[i].angle && s.power === m.log[i].power), 'every shot identical');
+  const again = replay(d.log, { levelIndex: d.levelIndex, starter: d.starter });
+  eq(again.scores[1], m.scores[1], 'replayed score, player 1');
+  eq(again.scores[2], m.scores[2], 'replayed score, player 2');
+});
+
+test('a malformed replay link is rejected, not half-read', () => {
+  eq(decodeReplay(''), null, 'empty');
+  eq(decodeReplay('not base64 !!'), null, 'garbage');
+  eq(decodeReplay('AAAA'), null, 'too short');
+  const good = encodeReplay(scriptedMatch(1));
+  eq(decodeReplay(good.slice(0, -5)), null, 'truncated');
+  eq(decodeReplay('B' + good.slice(1)), null, 'wrong version');
+  eq(decodeReplay(null), null, 'not a string');
+});
+
+test('evaluateShot judges a throw without touching the world', () => {
+  const m = createMatch({ mode: 'local' });
+  const before = positions(m.world);
+  const d = evaluateShot(m.world, 1, -Math.PI / 2, 0.5);
+  assert(d > 0, 'returns a distance (or Infinity)');
+  eq(positions(m.world), before, 'the live world is unchanged');
+  eq(m.world.balls.length, 1, 'no boule was added to the live world');
 });
 
 // ---------------------------------------------------------------------------

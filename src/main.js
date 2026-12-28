@@ -13,10 +13,12 @@ import { createEffects, pushEvents, updateEffects, updateLead, trackBalls, updat
 import { burstConfetti } from './render/confetti.js';
 import { THEME, ownerColor } from './render/theme.js';
 import { findJack } from './game/world.js';
+import { rewindToLastShot, encodeReplay, decodeReplay, evaluateShot } from './game/replays.js';
+import { LEVELS } from './levels/levels.js';
 import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
-import { showScreen } from './ui/screens.js';
+import { showScreen, inMenu } from './ui/screens.js';
 import { levelAt } from './levels/levels.js';
 import { getActiveRoomCode } from './net/session.js';
 import { createSound } from './audio/sound.js';
@@ -56,7 +58,8 @@ function endOnlineMatch() {
 }
 
 const canShoot = () =>
-  !!match && match.phase === 'aiming' && (!online || match.current === online.myPlayer);
+  !!match && !inMenu() && !watch && !rerun &&
+  match.phase === 'aiming' && (!online || match.current === online.myPlayer);
 
 const aim = createAim(canvas, renderer, {
   canShoot,
@@ -100,8 +103,14 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
 
+  // Behind a menu the demo plays; a replay of the last throw takes over the
+  // pitch while it runs. Neither touches the live match.
+  if (inMenu()) { runDemo(dt); return; }
+  if (rerun) { runRerun(dt); return; }
+
   if (match) {
     fx.calm = reducedMotion();
+    if (watch) driveWatch(dt);
     const wasPhase = match.phase;
     updateMatch(match, dt * timeScale(dt));
     if (match.phase !== wasPhase) onPhaseChange(wasPhase);
@@ -119,7 +128,7 @@ function frame(now) {
     updateReady(fx, match, dt, aim.aim.active || reducedMotion());
     const taken = updateLead(fx, match, dt, !!reveal);
     if (taken) sound.leadTaken(taken);
-    renderer.draw(match, aim.aim, fx, reveal);
+    renderer.draw(match, watch?.throwing?.aim || aim.aim, fx, reveal);
     updateHud(match, hudView());
   }
 }
@@ -205,6 +214,7 @@ window.addEventListener('pointerdown', () => {
 /** What the HUD should show this frame, layered over the real match state. */
 function hudView() {
   const view = { leader: fx.lead.owner };
+  if (watch && match.phase !== 'matchover') view.label = 'Replay';
   if (!reveal) return view;
 
   const r = match.lastEnd;
@@ -217,6 +227,195 @@ function hudView() {
   }
   if (!reveal.presented) view.label = reveal.entries.length ? 'Measuring…' : '';
   return view;
+}
+
+// --- throws nobody is swiping ------------------------------------------------
+//
+// The demo player and a watched replay both throw without a finger on the
+// screen. So the throw still reads as a throw, the boule is drawn back
+// against the sling for a moment first -- the same picture a real swipe makes.
+
+const DRAW = 0.55;   // seconds spent drawing back before release
+
+function beginThrow(shot) {
+  return { shot, t: 0, aim: { active: true, angle: shot.angle, power: 0, dx: 0, dy: 0, path: [] } };
+}
+
+/** Advance a pending throw; true on the frame it should be released. */
+function drawBack(throwing, dt) {
+  throwing.t += dt;
+  const k = Math.min(1, throwing.t / DRAW);
+  throwing.aim.power = throwing.shot.power * (1 - Math.pow(1 - k, 3));
+  return k >= 1;
+}
+
+/** Run one frame of everything visual for a match that isn't the live one. */
+function showFrame(m, f, dt, aimView, withSound) {
+  f.calm = reducedMotion();
+  if (withSound) sound.playEvents(m.world.events);
+  pushEvents(f, m.world.events, m.world);
+  updateEffects(f, dt);
+  trackBalls(f, m.world, dt);
+  updateReady(f, m, dt, f.calm);
+  updateLead(f, m, dt, false);
+  renderer.draw(m, aimView, f, null);
+}
+
+// --- the demo behind the menus ------------------------------------------------
+//
+// A match that plays itself on the pitch behind the menu cards. Its player is
+// not clever: for each throw it tries a handful of random shots on a copy of
+// the world (evaluateShot) and takes the best, one trial per frame so the
+// menu never stutters. Silent, and thrown away the moment a real match starts.
+
+let demo = null;
+const demoFx = createEffects();
+const TRIALS = 9;
+
+function newDemo() {
+  const m = createMatch({ mode: 'local', levelIndex: Math.floor(Math.random() * LEVELS.length) });
+  startIntro(demoFx);
+  return { m, wait: 1.1, tried: 0, best: null, throwing: null, rest: 0 };
+}
+
+function runDemo(dt) {
+  if (!demo) demo = newDemo();
+  const d = demo, m = d.m;
+  updateMatch(m, dt);
+
+  if (m.phase === 'aiming') {
+    if (d.throwing) {
+      if (drawBack(d.throwing, dt)) {
+        releaseSling(demoFx, d.throwing.shot.angle, d.throwing.shot.power);
+        applyShot(m, { player: m.current, ...d.throwing.shot });
+        Object.assign(d, { throwing: null, tried: 0, best: null, wait: 0.9 });
+      }
+    } else {
+      d.wait -= dt;
+      if (d.tried < TRIALS) {
+        const shot = { angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.3, power: 0.3 + Math.random() * 0.65 };
+        const score = evaluateShot(m.world, m.current, shot.angle, shot.power);
+        if (!d.best || score < d.best.score) d.best = { shot, score };
+        d.tried++;
+      } else if (d.wait <= 0) {
+        d.throwing = beginThrow(d.best.shot);
+      }
+    }
+  } else if (m.phase !== 'simulating') {
+    // End over: let the result sit for a moment, then a new pitch.
+    d.rest += dt;
+    if (d.rest > 2.4) demo = newDemo();
+  }
+
+  showFrame(m, demoFx, dt, d.throwing ? d.throwing.aim : null, false);
+}
+
+// --- watching the last throw again -------------------------------------------
+
+let rerun = null;
+
+function startRerun() {
+  const r = rewindToLastShot(match);
+  if (!r) return;
+  rerun = { m: r.match, fx: createEffects(), throwing: beginThrow(r.shot), done: 0, back: match.phase };
+  rerun.fx.intro.t = 99;
+  showScreen(null);
+  showBanner('Replay', { ms: 9000 });
+}
+
+function endRerun() {
+  if (!rerun) return;
+  const back = rerun.back;
+  rerun = null;
+  showBanner('Replay', { ms: 1 });
+  showScreen(back === 'matchover' ? 'matchover' : 'endover');
+}
+
+function runRerun(dt) {
+  const r = rerun, m = r.m;
+  if (r.throwing) {
+    if (drawBack(r.throwing, dt)) {
+      sound.thrown(r.throwing.shot.power);
+      releaseSling(r.fx, r.throwing.shot.angle, r.throwing.shot.power);
+      applyShot(m, r.throwing.shot);
+      r.throwing = null;
+    }
+  } else {
+    updateMatch(m, dt * 0.5);   // half speed: this is the look you didn't get the first time
+    if (m.phase !== 'simulating') { r.done += dt; if (r.done > 0.9) { endRerun(); return; } }
+  }
+  showFrame(m, r.fx, dt, r.throwing ? r.throwing.aim : null, true);
+}
+
+// --- watching a shared match ---------------------------------------------------
+//
+// A "?replay=" link carries a whole match as its shot log. Watching it is
+// just playing that log into an ordinary local match, one throw at a time,
+// with the usual reveal between ends -- nobody can swipe while it runs.
+
+let watch = null;
+
+function startWatch(data, names) {
+  reveal = null;
+  match = createMatch({ mode: 'local', names, levelIndex: data.levelIndex, starter: data.starter });
+  watch = { log: data.log, i: 0, wait: 1.6, throwing: null, next: 0 };
+  showScreen(null);
+  layout();
+  announceEnd();
+  updateHud(match);
+}
+
+function driveWatch(dt) {
+  const w = watch;
+  if (match.phase === 'aiming') {
+    if (w.throwing) {
+      if (drawBack(w.throwing, dt)) {
+        sound.thrown(w.throwing.shot.power);
+        releaseSling(fx, w.throwing.shot.angle, w.throwing.shot.power);
+        applyShot(match, w.throwing.shot);
+        w.throwing = null;
+        w.wait = 0.7;
+      }
+      return;
+    }
+    w.wait -= dt;
+    if (w.wait > 0) return;
+    const shot = w.log[w.i];
+    // Out of throws, or a throw that isn't this player's: the link does not
+    // describe a match this build can follow. Stop rather than show nonsense.
+    if (!shot || shot.player !== match.current) { stopWatch('Replay ended'); return; }
+    w.i++;
+    w.throwing = beginThrow(shot);
+  } else if (match.phase === 'endover' && reveal?.presented) {
+    w.next += dt;
+    if (w.next > 1.8) { w.next = 0; advanceEnd(); w.wait = 1.6; }
+  }
+}
+
+function stopWatch(message) {
+  watch = null;
+  try { history.replaceState(null, '', location.pathname); } catch { /* sandboxed */ }
+  if (message) showBanner(message);
+  showScreen('setup');
+  layout();
+}
+
+/** The link for the match just finished, and a line to send with it. */
+function shareReplay() {
+  const code = encodeReplay(match);
+  if (!code) return;
+  const q = new URLSearchParams({ replay: code, a: match.names[1], b: match.names[2] });
+  const url = `${location.origin}${location.pathname}?${q}`;
+  const text = `${match.names[1]} ${match.scores[1]}–${match.scores[2]} ${match.names[2]} at Bool`;
+  const btn = $('btnShare');
+  const done = (label) => { btn.textContent = label; setTimeout(() => { btn.textContent = 'Share replay'; }, 2200); };
+  if (navigator.share) {
+    navigator.share({ title: 'Bool', text, url }).catch(() => { /* dismissed */ });
+  } else if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(() => done('Link copied'), () => done('Could not copy'));
+  } else {
+    done('Could not copy');
+  }
 }
 
 // --- starting an end -------------------------------------------------------
@@ -250,6 +449,7 @@ function startMatch(mode) {
   try { localStorage.setItem('bool.name1', n1); localStorage.setItem('bool.name2', n2); } catch { /* private mode */ }
 
   reveal = null;
+  watch = null;
   match = createMatch({ mode, names: { 1: n1, 2: n2 } });
   showScreen(null);
   layout();
@@ -284,6 +484,10 @@ function showEndOver() {
     $('eoDetail').textContent = `${match.scores[1]}–${match.scores[2]} · first to ${RULES.matchTarget}`;
     $('btnNext').textContent = 'Next level';
   }
+  // Nothing to watch again if no boule was thrown; nothing to press while a
+  // shared match plays itself.
+  $('btnReplay').classList.toggle('hidden', !!watch || !rewindable());
+  $('btnNext').classList.toggle('hidden', !!watch);
   showScreen('endover');
 }
 
@@ -292,6 +496,9 @@ function showMatchOver() {
   // The default name is "You", which takes a different verb.
   $('moTitle').textContent = match.names[w] === 'You' ? 'You win' : `${match.names[w]} wins`;
   $('moDetail').textContent = `${match.scores[1]}–${match.scores[2]}`;
+  // Someone watching a shared match has nothing to rematch -- or to share.
+  $('btnRematch').textContent = watch ? 'Play Bool' : 'Rematch';
+  $('btnShare').classList.toggle('hidden', !!watch || match.mode === 'solo');
   showScreen('matchover');
 }
 
@@ -306,6 +513,7 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
   endOnlineMatch(); // replace any previous online session first (e.g. a rematch's new match)
   match = m;
   reveal = null;
+  watch = null;
   // A match rebuilt by replay() arrives with every collision of its current
   // end still queued in world.events. They are history, not something
   // happening now -- drop them rather than voice and draw them all at once.
@@ -362,7 +570,15 @@ $('btnOnline').onclick = async () => {
   openOnlineMenu();
 };
 
-$('btnNext').onclick = () => {
+const rewindable = () => !!match && match.shotsLeft[1] + match.shotsLeft[2] < RULES.shotsPerPlayer * (match.mode === 'solo' ? 1 : 2);
+
+$('btnReplay').onclick = startRerun;
+$('btnShare').onclick = shareReplay;
+// A tap anywhere ends a replay of the last throw early.
+window.addEventListener('pointerdown', () => { if (rerun && !rerun.throwing) endRerun(); });
+
+$('btnNext').onclick = advanceEnd;
+function advanceEnd() {
   // Continuing to the next end needs no network coordination at all: both
   // clients already hold identical match state (same scores, same shot log)
   // purely from determinism, so nextEnd()/startEnd() -- both pure functions
@@ -381,9 +597,10 @@ $('btnNext').onclick = () => {
   // was still on its own "end over" screen, it's sitting buffered -- now
   // that this client has caught up, apply it.
   online?.onLocalAdvance?.();
-};
+}
 
 $('btnRematch').onclick = () => {
+  if (watch) { stopWatch(); return; }          // "Play Bool": back to the menu, link cleared
   if (online) { online.onRematch(); return; } // new `matches` row; both clients transition together
   startMatch(match.mode);
 };
@@ -394,8 +611,11 @@ function quitToSetup() {
     import('./ui/online.js').then((m) => m.leaveOnlineSession()); // leaves the room/rematch listener too
   }
   reveal = null;
+  rerun = null;
+  if (watch) { stopWatch(); return; }
   clearTimeout(matchPointTimer);
   showScreen('setup');
+  layout();
 }
 $('btnQuit2').onclick = quitToSetup;
 $('btnQuitGame').onclick = quitToSetup;
@@ -428,8 +648,15 @@ try {
 // module (and its CDN dependency) is only pulled in when actually needed --
 // getActiveRoomCode() is a plain localStorage read, so a player who never
 // touches online play never loads any net/* code at all.
-const inviteCode = new URLSearchParams(location.search).get('room');
-if (inviteCode) {
+const params = new URLSearchParams(location.search);
+const inviteCode = params.get('room');
+// A "?replay=..." link plays a finished match back. The names come from the
+// URL too, so they are clipped and only ever written as text.
+const shared = params.get('replay') ? decodeReplay(params.get('replay')) : null;
+const clip = (v, fallback) => (v || '').trim().slice(0, 12) || fallback;
+if (shared) {
+  startWatch(shared, { 1: clip(params.get('a'), 'Player 1'), 2: clip(params.get('b'), 'Player 2') });
+} else if (inviteCode) {
   import('./ui/online.js').then((m) => m.openInviteLink(inviteCode));
 } else if (getActiveRoomCode()) {
   import('./ui/online.js').then((m) => m.resumeSession());
@@ -445,4 +672,7 @@ window.__bool = {
   get renderer() { return renderer; },
   get reveal() { return reveal; },
   get sound() { return sound; },
+  get demo() { return demo; },
+  get rerun() { return rerun; },
+  get watch() { return watch; },
 };

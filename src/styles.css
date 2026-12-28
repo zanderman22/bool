@@ -292,6 +292,13 @@ button.secondary {
 
 .foot { margin: 18px 0 0; font-size: 11px; line-height: 1.5; color: var(--card-muted); opacity: 0.8; }
 
+/* Menus sit over a live pitch (the demo), so they veil it instead of hiding it. */
+#screen-setup, #screen-online-menu, #screen-online-join, #screen-online-room {
+  background: rgba(7, 40, 37, 0.46);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+}
+
 /* ---------------- Online lobby ---------------- */
 
 .roomcode {
@@ -394,6 +401,14 @@ button:disabled:active { transform: none; }
 .screen.pill h2 { margin: 1px 0 0; font-size: 18px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen.pill .blurb { margin: 1px 0 0; font-size: 12px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .screen.pill button { width: auto; margin: 0; padding: 13px 20px; font-size: 15px; white-space: nowrap; flex-shrink: 0; }
+.screen.pill button.round {
+  width: 44px; height: 44px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--card-field-bg); color: var(--card-text);
+  box-shadow: none;
+}
+.screen.pill .card { gap: 8px; }
+.screen.pill .pilltext { margin-right: 6px; }
 @keyframes pill-in {
   from { transform: translateY(24px); opacity: 0; }
   to { transform: none; opacity: 1; }

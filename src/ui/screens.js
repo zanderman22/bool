@@ -7,7 +7,12 @@ const IDS = ['setup', 'online-menu', 'online-join', 'online-room', 'endover', 'm
 // matches the original behaviour.
 const HUD_HIDDEN = new Set(['setup', 'online-menu', 'online-join', 'online-room']);
 
+let current = 'setup';
+/** True while a menu (not a match) is on screen: the demo plays behind it. */
+export const inMenu = () => HUD_HIDDEN.has(current);
+
 export function showScreen(name) {
+  current = name;
   for (const id of IDS) {
     document.getElementById(`screen-${id}`).classList.toggle('hidden', id !== name);
   }
