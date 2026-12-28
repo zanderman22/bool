@@ -16,6 +16,12 @@
   --card-field-bg: rgba(18, 59, 56, 0.06);
 
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Display type: rounded, for the score, titles and buttons. These are all
+     fonts that ship with the device -- SF Rounded on iPhone, iPad and Mac --
+     so there is nothing to download; elsewhere it falls back to the system
+     face used for body text. */
+  --display: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -38,6 +44,8 @@ canvas {
   height: 100%;
   touch-action: none;
 }
+
+h1, h2, button, .score, .banner, .eyebrow, .roomcode, .pname, .turn { font-family: var(--display); }
 
 .hidden { display: none !important; }
 /* Keeps layout space while hiding content — used so the score stays centred

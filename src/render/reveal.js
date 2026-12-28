@@ -111,7 +111,7 @@ export function drawReveal(ctx, rv) {
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.fillStyle = color;
-      ctx.font = '900 38px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.font = '900 38px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('+1', 0, 2);
