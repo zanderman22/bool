@@ -191,6 +191,13 @@ export function createSound() {
     [659.25, 783.99, 987.77, 1318.5].forEach((f, i) => bell(f, 0.2, 1.3, i * 0.13));
   }
 
+  /** Somebody can win the match with this end. */
+  function matchPoint() {
+    if (!ready()) return;
+    bell(987.77, 0.2, 0.7);
+    bell(1318.5, 0.22, 1.0, 0.16);
+  }
+
   function setMuted(m) {
     muted = !!m;
     try { localStorage.setItem(STORE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
@@ -199,7 +206,7 @@ export function createSound() {
   }
 
   return {
-    unlock, playEvents, thrown, leadTaken, measured, matchWon,
+    unlock, playEvents, thrown, leadTaken, measured, matchWon, matchPoint,
     setMuted,
     toggleMuted: () => setMuted(!muted),
     get muted() { return muted; },

@@ -75,10 +75,18 @@ function turnText(match, solo) {
   return `${match.names[match.current]} to throw`;
 }
 
-export function showBanner(text) {
+/**
+ * The pill at the top of the pitch.
+ *   intro - arrive large in the middle of the pitch, then settle into the pill
+ *   hot   - jack-red, for match point
+ */
+export function showBanner(text, { intro = false, hot = false, ms = 2200 } = {}) {
   const b = document.getElementById('banner');
   document.getElementById('bannerText').textContent = text;
-  b.classList.remove('hidden');
+  b.classList.remove('hidden', 'intro', 'hot');
+  void b.offsetWidth; // restart the animation
+  if (intro) b.classList.add('intro');
+  if (hot) b.classList.add('hot');
   clearTimeout(showBanner._t);
-  showBanner._t = setTimeout(() => b.classList.add('hidden'), 2200);
+  showBanner._t = setTimeout(() => b.classList.add('hidden'), ms + (intro ? 700 : 0));
 }

@@ -26,6 +26,11 @@ export function createEffects() {
     ready: { key: '', owner: 0, t: 1, from: THROW_LINE.x, x: THROW_LINE.x, R: null },
     // The sling's bands snapping back after a release.
     sling: null,
+    // Screen-shake, in pitch units, decaying. `calm` (reduced motion) forbids it.
+    shake: 0,
+    calm: false,
+    // Start-of-end intro: obstacles pop in one after another. t in seconds.
+    intro: { t: 99 },
     // Who holds the point, smoothed for drawing. `owner` is 0 when nobody does.
     lead: { owner: 0, x: 0, y: 0, r: 0, alpha: 0, flash: 0, cooldown: 0, time: 0 },
   };
@@ -80,6 +85,8 @@ export function pushEvents(fx, events, world) {
         fx.bumps.set(`${e.x},${e.y}`, { t: 0 });
         scatter(fx, e.x, e.y, 6, { speed: 520, life: 0.35, color: '#FFD9A0', size: 5, streak: 0.03 });
       } else if (e.kind === 'ball') {
+        // A really hard clack is felt through the whole pitch.
+        if (e.strength > 0.7) fx.shake = Math.max(fx.shake, 9 * e.strength);
         // Steel on steel throws sparks, more of them the harder the blow.
         if (e.strength > 0.3) {
           scatter(fx, e.x, e.y, 2 + Math.round(9 * e.strength), {
@@ -123,9 +130,39 @@ export function updateEffects(fx, dt) {
     p.vx *= k; p.vy *= k;
     p.x += p.vx * dt; p.y += p.vy * dt;
   }
+  fx.shake *= Math.exp(-9 * dt);
+  if (fx.shake < 0.2) fx.shake = 0;
+  fx.intro.t += dt;
   if (fx.sling) { fx.sling.t += dt; if (fx.sling.t > 0.4) fx.sling = null; }
   for (const [key, b] of fx.bumps) { b.t += dt; if (b.t > 0.7) fx.bumps.delete(key); }
   for (const [key, s] of fx.shivers) { s.t += dt; if (s.t > 0.45) fx.shivers.delete(key); }
+}
+
+/** Where the pitch is drawn relative to rest while it shakes. */
+export function shakeOffset(fx) {
+  if (!fx.shake || fx.calm) return null;
+  return { x: Math.sin(fx.time * 97) * fx.shake, y: Math.cos(fx.time * 83) * fx.shake };
+}
+
+/** A new end begins: replay the pop-in. */
+export function startIntro(fx) { fx.intro.t = fx.calm ? 99 : 0; }
+
+/**
+ * Scale of the nth thing on the pitch during the intro: each pops in a beat
+ * after the one before, overshooting slightly. 1 once the intro is over.
+ */
+export function introScale(fx, n) {
+  const k = (fx.intro.t - 0.08 - n * 0.045) / 0.38;
+  if (k >= 1) return 1;
+  if (k <= 0) return 0;
+  const c = 1.9;
+  return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2);
+}
+
+/** Progress (0..1) of the light that sweeps the pitch as an end begins, or null. */
+export function introSweep(fx) {
+  const k = fx.intro.t / 0.9;
+  return k >= 0 && k < 1 ? k : null;
 }
 
 /** How far a struck bumper is squashed (scale) and lit (0..1) right now. */

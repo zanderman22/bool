@@ -9,7 +9,10 @@
 import { createMatch, applyShot, updateMatch, nextEnd, startEnd } from './game/match.js';
 import { RULES } from './game/config.js';
 import { createRenderer } from './render/renderer.js';
-import { createEffects, pushEvents, updateEffects, updateLead, trackBalls, updateReady, releaseSling } from './render/effects.js';
+import { createEffects, pushEvents, updateEffects, updateLead, trackBalls, updateReady, releaseSling, startIntro } from './render/effects.js';
+import { burstConfetti } from './render/confetti.js';
+import { THEME, ownerColor } from './render/theme.js';
+import { findJack } from './game/world.js';
 import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
@@ -98,8 +101,9 @@ function frame(now) {
   last = now;
 
   if (match) {
+    fx.calm = reducedMotion();
     const wasPhase = match.phase;
-    updateMatch(match, dt);
+    updateMatch(match, dt * timeScale(dt));
     if (match.phase !== wasPhase) onPhaseChange(wasPhase);
 
     if (reveal && !reveal.presented) {
@@ -120,6 +124,29 @@ function frame(now) {
   }
 }
 requestAnimationFrame(frame);
+
+// --- the jack's moment -----------------------------------------------------
+//
+// When a boule strikes the jack hard, time slows for a beat. This scales the
+// wall-clock time fed to updateMatch(), nothing else: the simulation still
+// advances in the same fixed steps, so the outcome is identical -- it is only
+// watched more slowly. Each online client does this for itself.
+
+const jackBeat = { left: 0, speed: 0 };
+const BEAT = 0.42;   // seconds of real time the slow-motion lasts
+
+function timeScale(dt) {
+  const jack = match.phase === 'simulating' ? findJack(match.world) : null;
+  const speed = jack && jack.state === 'live' ? Math.hypot(jack.vx, jack.vy) : 0;
+  // Struck: at rest (or nearly) one frame, moving fast the next.
+  if (!fx.calm && jackBeat.left <= 0 && jackBeat.speed < 60 && speed > 420) jackBeat.left = BEAT;
+  jackBeat.speed = speed;
+  if (jackBeat.left <= 0) return 1;
+  jackBeat.left -= dt;
+  // Hold at a third speed, then ease back up over the last part of the beat.
+  const k = Math.max(0, jackBeat.left) / BEAT;
+  return k > 0.35 ? 0.3 : 0.3 + 0.7 * (1 - k / 0.35);
+}
 
 /** Everything the match sounds like this frame. */
 function hearFrame() {
@@ -160,8 +187,14 @@ function startReveal({ instant = false } = {}) {
 function presentResult() {
   if (!reveal || reveal.presented) return;
   reveal.presented = true;
-  if (match.phase === 'matchover') { showMatchOver(); if (!reveal.silent) sound.matchWon(); }
-  else showEndOver();
+  if (match.phase === 'matchover') {
+    showMatchOver();
+    if (!reveal.silent) {
+      sound.matchWon();
+      const w = match.scores[1] >= match.scores[2] ? 1 : 2;
+      if (!fx.calm) burstConfetti([ownerColor(w), ownerColor(w), '#FFF8EE', THEME.jack]);
+    }
+  } else showEndOver();
 }
 
 // A tap anywhere skips straight to the result.
@@ -186,6 +219,29 @@ function hudView() {
   return view;
 }
 
+// --- starting an end -------------------------------------------------------
+
+let matchPointTimer = 0;
+
+/** Everything that announces a new end: the pop-in, the name, match point. */
+function announceEnd() {
+  startIntro(fx);
+  jackBeat.left = 0;
+  showBanner(levelAt(match.levelIndex).name, { intro: !fx.calm });
+  clearTimeout(matchPointTimer);
+  if (match.mode === 'solo') return;
+
+  // Match point: whoever takes this end with them on it has won.
+  const on = [1, 2].filter((p) => match.scores[p] >= RULES.matchTarget - 1);
+  if (!on.length) return;
+  const m = match;
+  matchPointTimer = setTimeout(() => {
+    if (match !== m || match.phase === 'endover' || match.phase === 'matchover') return;
+    showBanner(on.length === 2 ? 'Match point · both' : `Match point · ${match.names[on[0]]}`, { hot: true, ms: 2600 });
+    sound.matchPoint();
+  }, 2300);
+}
+
 // --- screens ---------------------------------------------------------------
 
 function startMatch(mode) {
@@ -197,7 +253,7 @@ function startMatch(mode) {
   match = createMatch({ mode, names: { 1: n1, 2: n2 } });
   showScreen(null);
   layout();
-  showBanner(`${levelAt(match.levelIndex).name}`);
+  announceEnd();
   updateHud(match);
 }
 
@@ -233,7 +289,8 @@ function showEndOver() {
 
 function showMatchOver() {
   const w = match.scores[1] >= match.scores[2] ? 1 : 2;
-  $('moTitle').textContent = `${match.names[w]} wins`;
+  // The default name is "You", which takes a different verb.
+  $('moTitle').textContent = match.names[w] === 'You' ? 'You win' : `${match.names[w]} wins`;
   $('moDetail').textContent = `${match.scores[1]}–${match.scores[2]}`;
   showScreen('matchover');
 }
@@ -271,7 +328,7 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
     online.onMatchOver?.(); // in case the original clients' own DB update never landed
   } else {
     showScreen(null);
-    showBanner(levelAt(match.levelIndex).name);
+    announceEnd();
   }
   updateHud(match);
 }
@@ -318,7 +375,7 @@ $('btnNext').onclick = () => {
   reveal = null;
   showScreen(null);
   layout();
-  showBanner(levelAt(match.levelIndex).name);
+  announceEnd();
   updateHud(match);
   // If the opponent's first shot of this new end arrived while this client
   // was still on its own "end over" screen, it's sitting buffered -- now
@@ -337,6 +394,7 @@ function quitToSetup() {
     import('./ui/online.js').then((m) => m.leaveOnlineSession()); // leaves the room/rematch listener too
   }
   reveal = null;
+  clearTimeout(matchPointTimer);
   showScreen('setup');
 }
 $('btnQuit2').onclick = quitToSetup;

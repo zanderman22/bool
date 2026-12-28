@@ -10,7 +10,7 @@
 
 import { PITCH, BALL, THROW_LINE, SOLO } from '../game/config.js';
 import { THEME, ownerColor } from './theme.js';
-import { drawEffects, bumpState, shiverOffset, TRAIL, pullOffset, slingRecoil } from './effects.js';
+import { drawEffects, bumpState, shiverOffset, TRAIL, pullOffset, slingRecoil, shakeOffset, introScale, introSweep } from './effects.js';
 import { drawReveal } from './reveal.js';
 
 export function createRenderer(canvas) {
@@ -53,8 +53,10 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.translate(view.ox, view.oy);
     ctx.scale(scale, scale);
+    const shake = shakeOffset(fx);
+    if (shake) ctx.translate(shake.x, shake.y);
 
-    drawPitch(ctx);
+    drawPitch(ctx, introSweep(fx));
     if (match.mode === 'solo') drawSoloRing(ctx, match);
     drawThrowLine(ctx);
     // Shadows first, so everything that stands on the pitch sits above them.
@@ -75,7 +77,9 @@ export function createRenderer(canvas) {
 
     ctx.restore();
 
-    drawEffects(ctx, fx, toScreen, scale);
+    // Effects are positioned in screen space, so carry the shake across.
+    const sx = shake ? shake.x * scale : 0, sy = shake ? shake.y * scale : 0;
+    drawEffects(ctx, fx, (x, y) => { const p = toScreen(x, y); return { x: p.x + sx, y: p.y + sy }; }, scale);
   }
 
   return { resize, draw, toScreen, toPitch, view };
@@ -94,13 +98,63 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawPitch(ctx) {
+// A small tile of noise, built once, laid over the pitch so the surface has
+// some grain instead of being a flat gradient.
+let grain = null;
+function grainPattern(ctx) {
+  if (grain) return grain;
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  const img = g.createImageData(96, 96);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() < 0.5 ? 0 : 255;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = Math.random() * 26;
+  }
+  g.putImageData(img, 0, 0);
+  grain = ctx.createPattern(c, 'repeat');
+  return grain;
+}
+
+function drawPitch(ctx, sweep) {
   const g = ctx.createLinearGradient(0, 0, 0, PITCH.H);
   g.addColorStop(0, THEME.pitchTop);
   g.addColorStop(1, THEME.pitchBottom);
   ctx.fillStyle = g;
   roundRect(ctx, 0, 0, PITCH.W, PITCH.H, 26);
   ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  // Grain, drawn at a fixed size in pitch units.
+  ctx.save();
+  ctx.scale(2.5, 2.5);
+  ctx.fillStyle = grainPattern(ctx);
+  ctx.fillRect(0, 0, PITCH.W / 2.5, PITCH.H / 2.5);
+  ctx.restore();
+  // Vignette: the corners fall away from the light.
+  const v = ctx.createRadialGradient(PITCH.W / 2, PITCH.H * 0.45, PITCH.H * 0.3, PITCH.W / 2, PITCH.H * 0.5, PITCH.H * 0.78);
+  v.addColorStop(0, 'rgba(6,46,42,0)');
+  v.addColorStop(1, 'rgba(6,46,42,0.26)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, PITCH.W, PITCH.H);
+  // A band of light crossing the pitch as an end begins.
+  if (sweep !== null && sweep !== undefined) {
+    const at = -400 + (PITCH.W + PITCH.H + 800) * sweep;
+    const band = ctx.createLinearGradient(at - 260, 0, at + 260, 0);
+    band.addColorStop(0, 'rgba(255,255,255,0)');
+    band.addColorStop(0.5, `rgba(255,255,255,${0.22 * Math.sin(Math.PI * sweep)})`);
+    band.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.transform(1, 0, -1, 1, 0, 0); // shear the band onto a diagonal
+    ctx.fillStyle = band;
+    ctx.fillRect(at - 260, 0, 520, PITCH.H);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  roundRect(ctx, 0, 0, PITCH.W, PITCH.H, 26);
 
   ctx.strokeStyle = THEME.pitchEdge;
   ctx.lineWidth = 3;
@@ -246,11 +300,23 @@ function drawSling(ctx, pull, power, recoil) {
 const SHADOW = { dx: 7, dy: 11, color: 'rgba(6,46,42,0.26)' };
 const READY_ORIENTATION = [0.8, 0.36, 0.48, -0.6, 0.48, 0.64, 0, -0.8, 0.6];
 
+/** Scale the context about an obstacle's centre for the start-of-end pop-in. */
+function popIn(ctx, o, s) {
+  const cx = o.type === 'wall' || o.type === 'moat' ? o.x + o.w / 2 : o.x;
+  const cy = o.type === 'wall' || o.type === 'moat' ? o.y + o.h / 2 : o.y;
+  ctx.translate(cx, cy);
+  ctx.scale(s, s);
+  ctx.translate(-cx, -cy);
+}
+
 function drawObstacleShadow(ctx, o, index, fx) {
   if (o.type === 'moat') return; // a moat is a hole, it casts nothing
+  const pop = introScale(fx, index);
+  if (pop <= 0) return;
   ctx.save();
   ctx.fillStyle = SHADOW.color;
   ctx.translate(SHADOW.dx, SHADOW.dy);
+  if (pop !== 1) popIn(ctx, o, pop);
   switch (o.type) {
     case 'wall': {
       const off = shiverOffset(fx, index);
@@ -277,7 +343,10 @@ function drawObstacleShadow(ctx, o, index, fx) {
 }
 
 function drawObstacle(ctx, o, index, fx) {
+  const pop = introScale(fx, index);
+  if (pop <= 0) return;
   ctx.save();
+  if (pop !== 1) popIn(ctx, o, pop);
   switch (o.type) {
     case 'wall': {
       // A struck wall gives along the blow and rings back.
@@ -471,9 +540,11 @@ function drawBall(ctx, b, fx) {
   ctx.save();
   ctx.globalAlpha = sinkAlpha(b);
   if (b.owner === 0) {
-    // The jack: small, bright, and unmistakable.
+    // The jack: small, bright, and unmistakable -- with a slow pulse, so the
+    // eye keeps coming back to the thing the whole end is about.
+    const pulse = 0.5 + 0.5 * Math.sin(fx.time * 2.6);
     ctx.shadowColor = color;
-    ctx.shadowBlur = 26;
+    ctx.shadowBlur = 20 + 22 * pulse;
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
