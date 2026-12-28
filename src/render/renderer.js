@@ -11,6 +11,7 @@
 import { PITCH, BALL, THROW_LINE, SOLO } from '../game/config.js';
 import { THEME, ownerColor } from './theme.js';
 import { drawEffects } from './effects.js';
+import { drawReveal } from './reveal.js';
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -40,7 +41,7 @@ export function createRenderer(canvas) {
   const toScreen = (x, y) => ({ x: view.ox + x * view.scale, y: view.oy + y * view.scale });
   const toPitch = (sx, sy) => ({ x: (sx - view.ox) / view.scale, y: (sy - view.oy) / view.scale });
 
-  function draw(match, aim, fx) {
+  function draw(match, aim, fx, reveal) {
     const { dpr, scale } = view;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, view.cssW, view.cssH);
@@ -57,9 +58,11 @@ export function createRenderer(canvas) {
     if (match.mode === 'solo') drawSoloRing(ctx, match);
     drawThrowLine(ctx);
     for (const o of match.world.obstacles) drawObstacle(ctx, o);
+    drawLeadRing(ctx, fx.lead);
     if (match.phase === 'aiming') drawReadyBoule(ctx, match);
     if (aim && aim.active) drawAim(ctx, aim);
     for (const b of match.world.balls) drawBall(ctx, b, match);
+    drawReveal(ctx, reveal);
 
     ctx.restore();
 
@@ -122,6 +125,39 @@ function drawSoloRing(ctx, match) {
   ctx.setLineDash([10, 12]);
   ctx.beginPath();
   ctx.arc(jack.x, jack.y, SOLO.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Who holds the point: a soft ring around the jack that passes through the
+ * centre of the leading boule, in its owner's colour. Anything that comes to
+ * rest inside the ring takes the point -- the whole tension of the game, made
+ * visible on the pitch instead of left to the eye.
+ */
+function drawLeadRing(ctx, L) {
+  if (!L || !L.owner || L.alpha < 0.02 || L.r < 1) return;
+  const color = ownerColor(L.owner);
+  ctx.save();
+  // Never spill past the pitch when the leader is a long way out.
+  roundRect(ctx, 0, 0, PITCH.W, PITCH.H, 26);
+  ctx.clip();
+
+  const g = ctx.createRadialGradient(L.x, L.y, L.r * 0.35, L.x, L.y, L.r);
+  g.addColorStop(0, rgba(color, 0));
+  g.addColorStop(1, rgba(color, 0.16 + 0.2 * L.flash));
+  ctx.globalAlpha = L.alpha;
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(L.x, L.y, L.r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14 + 30 * L.flash;
+  ctx.strokeStyle = rgba(mixHex(color, '#ffffff', 0.25 + 0.5 * L.flash), 0.85);
+  ctx.lineWidth = 5 + 9 * L.flash;
+  ctx.beginPath();
+  ctx.arc(L.x, L.y, L.r, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
@@ -322,9 +358,16 @@ const powerColor = (p) => (p < 0.55 ? '#7ef7a5' : p < 0.85 ? '#ffd54a' : THEME.j
 
 /** Blend two hex colours. Only used for shading, never in simulation. */
 function mix(a, b, t) {
-  const pa = hex(a), pb = hex(b);
-  const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * t));
+  const c = mixHex(a, b, t);
   return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+function mixHex(a, b, t) {
+  const pa = hex(a), pb = hex(b);
+  return pa.map((v, i) => Math.round(v + (pb[i] - v) * t));
+}
+function rgba(c, alpha) {
+  const v = typeof c === 'string' ? hex(c) : c;
+  return `rgba(${v[0]},${v[1]},${v[2]},${alpha})`;
 }
 function hex(h) {
   const s = h.replace('#', '');

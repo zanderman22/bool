@@ -6,9 +6,14 @@
 // time and randomness freely, which the simulation must never do.
 
 import { ownerColor, THEME } from './theme.js';
+import { leadState } from '../game/measure.js';
 
 export function createEffects() {
-  return { rings: [], maxRings: 40 };
+  return {
+    rings: [], maxRings: 40,
+    // Who holds the point, smoothed for drawing. `owner` is 0 when nobody does.
+    lead: { owner: 0, x: 0, y: 0, r: 0, alpha: 0, flash: 0, cooldown: 0, time: 0 },
+  };
 }
 
 export function pushEvents(fx, events) {
@@ -44,6 +49,46 @@ export function updateEffects(fx, dt) {
     r.t += dt;
     if (r.t >= r.life) fx.rings.splice(i, 1);
   }
+}
+
+/**
+ * Track who holds the point. The ring eases toward the leading boule rather
+ * than snapping, and flashes when the lead changes hands. Returns the owner
+ * who has just taken the lead on this frame (for sound/haptics), else 0.
+ */
+export function updateLead(fx, match, dt, quiet = false) {
+  const L = fx.lead;
+  L.time += dt;
+  L.flash = Math.max(0, L.flash - dt * 2.2);
+  L.cooldown = Math.max(0, L.cooldown - dt);
+
+  const now = match.mode === 'solo' ? null : leadState(match.world);
+  const k = 1 - Math.exp(-dt * 12);
+  let taken = 0;
+
+  if (!now) {
+    L.alpha += (0 - L.alpha) * k;
+    if (L.alpha < 0.02) L.owner = 0;
+    return taken;
+  }
+
+  if (now.owner !== L.owner) {
+    const fresh = L.owner === 0;
+    L.owner = now.owner;
+    if (fresh) L.r = now.dist;           // first boule of the end: no sweep-in from zero
+    if (!quiet && L.cooldown === 0) {
+      L.flash = 1;
+      L.cooldown = 0.35;                  // boules passing mid-roll must not strobe
+      taken = now.owner;
+      if (fx.rings.length < fx.maxRings) {
+        fx.rings.push({ x: now.x, y: now.y, t: 0, life: 0.6, r0: 20, r1: now.dist + 60, color: ownerColor(now.owner), width: 6 });
+      }
+    }
+  }
+  L.x = now.x; L.y = now.y;
+  L.r += (now.dist - L.r) * k;
+  L.alpha += ((quiet ? 0.3 : 1) - L.alpha) * k;
+  return taken;
 }
 
 export function drawEffects(ctx, fx, toScreen, scale) {

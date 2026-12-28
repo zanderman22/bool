@@ -35,7 +35,7 @@ const state = (page) => page.evaluate(() => ({
 
 const run = async () => {
   await mkdir(OUT, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -95,7 +95,12 @@ const run = async () => {
     await page.waitForTimeout(150);
   }
 
+  // The end-of-end reveal plays on the pitch first; the "Next" pill follows.
   await page.waitForTimeout(700);
+  await page.screenshot({ path: OUT + '5a-end-reveal.png' });
+  await page.waitForFunction(() => window.__bool?.reveal?.presented === true, null, { timeout: 8000 })
+    .catch(() => errors.push('end-of-end reveal never finished'));
+  await page.waitForTimeout(450);
   await page.screenshot({ path: OUT + '5-end-result.png' });
 
   s = await state(page);

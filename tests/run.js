@@ -6,12 +6,13 @@
 // level in a script, a generator can be told whether a level is trivial,
 // impossible, or just right.
 
-import { PITCH, PHYSICS, RULES, SHOT, THROW_LINE, BALL } from '../src/game/config.js';
+import { PITCH, PHYSICS, RULES, SHOT, THROW_LINE, BALL, SOLO } from '../src/game/config.js';
 import { createWorld, addBall, stepWorld, isSettled, findJack } from '../src/game/world.js';
 import { validateLevel } from '../src/levels/schema.js';
 import { LEVELS, levelAt } from '../src/levels/levels.js';
-import { scoreEnd } from '../src/game/scoring.js';
+import { scoreEnd, scoreSolo } from '../src/game/scoring.js';
 import { createMatch, applyShot, replay, nextThrower, updateMatch, nextEnd } from '../src/game/match.js';
+import { leadState, revealEntries } from '../src/game/measure.js';
 
 let passed = 0, failed = 0;
 const results = [];
@@ -357,6 +358,55 @@ test('every level can be completed by some shot', () => {
     }
     assert(survived, `${lv.id}: no shot leaves a ball on the pitch`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Measuring (lead ring + end-of-end reveal)
+// ---------------------------------------------------------------------------
+
+/** A bare world with a jack at (500,400) and boules at given distances below it. */
+function measuredWorld(boules) {
+  const w = createWorld({ id: 't', obstacles: [] });
+  addBall(w, { x: 500, y: 400, owner: 0 });
+  for (const [owner, d] of boules) addBall(w, { x: 500, y: 400 + d, owner });
+  return w;
+}
+
+test('leadState names the owner of the nearest boule', () => {
+  eq(leadState(measuredWorld([])), null, 'no boules, no leader');
+  const L = leadState(measuredWorld([[1, 300], [2, 120], [1, 500]]));
+  eq(L.owner, 2, 'leader');
+  eq(L.dist, 120, 'ring radius is the centre-to-centre distance');
+  const w = measuredWorld([[1, 100]]);
+  findJack(w).state = 'dead';
+  eq(leadState(w), null, 'no leader without a jack');
+});
+
+test('reveal measures each scoring boule, then the boule that stops the count', () => {
+  const w = measuredWorld([[1, 100], [1, 200], [2, 300], [1, 400], [2, 500]]);
+  const r = scoreEnd(w);
+  const { entries } = revealEntries(w, r, 'local');
+  eq(entries.length, 3, 'two scoring boules plus the stopper');
+  eq(entries.filter((e) => e.scores).length, r.points, 'scoring entries match the points awarded');
+  eq(entries.map((e) => e.owner).join(''), '112', 'nearest first, ending on the opponent');
+  eq(entries[2].scores, false, 'the stopper does not score');
+});
+
+test('reveal handles a shut-out, a void end and solo', () => {
+  const shut = measuredWorld([[2, 100], [2, 200], [2, 300]]);
+  const r = scoreEnd(shut);
+  const a = revealEntries(shut, r, 'local').entries;
+  eq(a.length, 3, 'no opponent boule left to stop the count');
+  assert(a.every((e) => e.scores), 'every surviving boule scores');
+
+  const lost = measuredWorld([[1, 100]]);
+  findJack(lost).state = 'dead';
+  eq(revealEntries(lost, scoreEnd(lost), 'local').entries.length, 0, 'nothing to measure without a jack');
+
+  const solo = measuredWorld([[1, 100], [1, SOLO.radius + 50]]);
+  const s = revealEntries(solo, scoreSolo(solo, { par: 1 }), 'solo').entries;
+  eq(s.length, 2, 'solo measures every boule');
+  eq(s.filter((e) => e.scores).length, 1, 'only the boule inside the ring scores');
 });
 
 // ---------------------------------------------------------------------------

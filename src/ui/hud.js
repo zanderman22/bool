@@ -17,8 +17,30 @@ function renderDots(el, left, cls) {
   }
 }
 
-export function updateHud(match) {
+/** Set a score, with a pop when it changes (not on first paint). */
+function setScore(el, value) {
+  const text = String(value);
+  if (el.textContent === text) return;
+  const first = el.dataset.set !== '1';
+  el.dataset.set = '1';
+  el.textContent = text;
+  if (first) return;
+  el.classList.remove('bump');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('bump');
+}
+
+/**
+ * `view` is presentation state layered on the match, all optional:
+ *   scores  - what to display instead of the real scores (the end-of-end
+ *             reveal counts points up one at a time)
+ *   solo    - likewise for the solo points figure
+ *   leader  - 1 | 2 | 0, who currently holds the point
+ *   label   - overrides the turn label
+ */
+export function updateHud(match, view = {}) {
   const solo = match.mode === 'solo';
+  const scores = view.scores || match.scores;
 
   $('p1Name').textContent = match.names[1];
   $('p2Name').textContent = match.names[2];
@@ -26,8 +48,8 @@ export function updateHud(match) {
   // stays centred in solo instead of sliding to the right-hand edge.
   $('side2').classList.toggle('invisible', solo);
 
-  $('s1').textContent = solo ? (match.lastEnd?.points ?? 0) : match.scores[1];
-  $('s2').textContent = match.scores[2];
+  setScore($('s1'), solo ? (view.solo ?? match.lastEnd?.points ?? 0) : scores[1]);
+  setScore($('s2'), scores[2]);
   $('s2').parentElement.querySelector('i').classList.toggle('hidden', solo);
   $('s2').classList.toggle('hidden', solo);
 
@@ -37,7 +59,10 @@ export function updateHud(match) {
   $('side1').classList.toggle('active', match.current === 1);
   $('side2').classList.toggle('active', match.current === 2);
 
-  $('turnLabel').textContent = turnText(match, solo);
+  $('side1').classList.toggle('leading', view.leader === 1);
+  $('side2').classList.toggle('leading', view.leader === 2);
+
+  $('turnLabel').textContent = view.label ?? turnText(match, solo);
 }
 
 function turnText(match, solo) {

@@ -9,7 +9,8 @@
 import { createMatch, applyShot, updateMatch, nextEnd, startEnd } from './game/match.js';
 import { RULES } from './game/config.js';
 import { createRenderer } from './render/renderer.js';
-import { createEffects, pushEvents, updateEffects } from './render/effects.js';
+import { createEffects, pushEvents, updateEffects, updateLead } from './render/effects.js';
+import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
 import { showScreen } from './ui/screens.js';
@@ -22,6 +23,12 @@ const canvas = $('c');
 const renderer = createRenderer(canvas);
 const fx = createEffects();
 let match = null;
+
+// The end-of-end reveal (src/render/reveal.js), alive from the moment an end
+// is scored until the player moves on. Presentation only: match.phase has
+// already advanced by the time this exists, so nothing online waits on it.
+let reveal = null;
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // Set only while an online match (src/net/onlineMatch.js) is live:
 // { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup }.
@@ -60,6 +67,8 @@ const aim = createAim(canvas, renderer, {
 function layout() {
   const hud = $('hud');
   const inset = hud.classList.contains('hidden') ? 0 : hud.offsetHeight;
+  // The "Next" pill sits just above the HUD, whatever height that is.
+  document.documentElement.style.setProperty('--hud-h', inset + 'px');
   renderer.resize(inset);
 }
 
@@ -82,19 +91,63 @@ function frame(now) {
     updateMatch(match, dt);
     if (match.phase !== wasPhase) onPhaseChange(wasPhase);
 
+    if (reveal && !reveal.presented) {
+      updateReveal(reveal, dt);
+      if (revealDone(reveal)) presentResult();
+    }
+
     aim.tick();
     pushEvents(fx, match.world.events);
     updateEffects(fx, dt);
-    renderer.draw(match, aim.aim, fx);
-    updateHud(match);
+    updateLead(fx, match, dt, !!reveal);
+    renderer.draw(match, aim.aim, fx, reveal);
+    updateHud(match, hudView());
   }
 }
 requestAnimationFrame(frame);
 
 function onPhaseChange(from) {
   if (from === 'simulating' && match.phase === 'aiming') aim.cancel();
-  if (match.phase === 'endover') showEndOver();
-  if (match.phase === 'matchover') { showMatchOver(); online?.onMatchOver?.(); }
+  if (match.phase === 'endover' || match.phase === 'matchover') startReveal();
+  // The DB update does not wait for the reveal -- only the screen does.
+  if (match.phase === 'matchover') online?.onMatchOver?.();
+}
+
+// --- end-of-end reveal -----------------------------------------------------
+
+function startReveal({ instant = false } = {}) {
+  reveal = createReveal(match, { instant: instant || reducedMotion() });
+  if (revealDone(reveal)) presentResult();
+}
+
+/** The reveal has finished (or been skipped): show the pill or the winner. */
+function presentResult() {
+  if (!reveal || reveal.presented) return;
+  reveal.presented = true;
+  if (match.phase === 'matchover') showMatchOver();
+  else showEndOver();
+}
+
+// A tap anywhere skips straight to the result.
+window.addEventListener('pointerdown', () => {
+  if (reveal && !reveal.presented) skipReveal(reveal);
+});
+
+/** What the HUD should show this frame, layered over the real match state. */
+function hudView() {
+  const view = { leader: fx.lead.owner };
+  if (!reveal) return view;
+
+  const r = match.lastEnd;
+  const shown = revealedPoints(reveal);
+  if (match.mode === 'solo') {
+    view.solo = shown;
+  } else if (r && r.winner) {
+    // match.scores already includes this end; count up to it a point at a time.
+    view.scores = { ...match.scores, [r.winner]: match.scores[r.winner] - (r.points - shown) };
+  }
+  if (!reveal.presented) view.label = reveal.entries.length ? 'Measuring…' : '';
+  return view;
 }
 
 // --- screens ---------------------------------------------------------------
@@ -104,6 +157,7 @@ function startMatch(mode) {
   const n2 = $('name2').value.trim() || 'Opponent';
   try { localStorage.setItem('bool.name1', n1); localStorage.setItem('bool.name2', n2); } catch { /* private mode */ }
 
+  reveal = null;
   match = createMatch({ mode, names: { 1: n1, 2: n2 } });
   showScreen(null);
   layout();
@@ -118,14 +172,14 @@ function showEndOver() {
   if (r.isVoid) {
     $('eoEyebrow').textContent = 'END VOID';
     $('eoTitle').textContent = 'Jack lost';
-    $('eoDetail').textContent = 'The jack left the pitch, so no points are scored. Replay the end.';
+    $('eoDetail').textContent = 'No points. Replay the end.';
     $('btnNext').textContent = 'Replay end';
   } else if (solo) {
     $('eoEyebrow').textContent = r.cleared ? 'LEVEL CLEARED' : 'PAR MISSED';
     $('eoTitle').textContent = `${r.points} of ${r.par}`;
     $('eoDetail').textContent = r.cleared
-      ? 'Enough boules inside the ring. On to the next.'
-      : `You needed ${r.par} boule${r.par === 1 ? '' : 's'} inside the ring.`;
+      ? 'Enough boules inside the ring.'
+      : `You needed ${r.par} inside the ring.`;
     $('btnNext').textContent = r.cleared ? 'Next level' : 'Try again';
   } else if (!r.winner) {
     $('eoEyebrow').textContent = 'END COMPLETE';
@@ -135,8 +189,7 @@ function showEndOver() {
   } else {
     $('eoEyebrow').textContent = 'END COMPLETE';
     $('eoTitle').textContent = `${match.names[r.winner]} +${r.points}`;
-    $('eoDetail').textContent =
-      `${match.scores[1]}–${match.scores[2]}. First to ${RULES.matchTarget} takes the match.`;
+    $('eoDetail').textContent = `${match.scores[1]}–${match.scores[2]} · first to ${RULES.matchTarget}`;
     $('btnNext').textContent = 'Next level';
   }
   showScreen('endover');
@@ -159,6 +212,7 @@ function showMatchOver() {
 export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup }) {
   endOnlineMatch(); // replace any previous online session first (e.g. a rematch's new match)
   match = m;
+  reveal = null;
   online = { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup };
   layout();
   // A freshly-started match always lands in 'aiming'. A *reconstructed* one
@@ -168,10 +222,12 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
   // of phase during the frame loop, which never happens for a phase the
   // match already started in. Dispatch explicitly instead of assuming
   // 'aiming'.
+  // The measurements are still drawn, but already complete: someone coming
+  // back to a finished end should not sit through the reveal again.
   if (match.phase === 'endover') {
-    showEndOver();
+    startReveal({ instant: true });
   } else if (match.phase === 'matchover') {
-    showMatchOver();
+    startReveal({ instant: true });
     online.onMatchOver?.(); // in case the original clients' own DB update never landed
   } else {
     showScreen(null);
@@ -219,6 +275,7 @@ $('btnNext').onclick = () => {
   // A missed par replays the same level rather than advancing.
   if (solo && !match.lastEnd.isVoid && !match.lastEnd.cleared) startEnd(match);
   else nextEnd(match);
+  reveal = null;
   showScreen(null);
   layout();
   showBanner(levelAt(match.levelIndex).name);
@@ -239,9 +296,9 @@ function quitToSetup() {
     endOnlineMatch(); // tears down this match's shots channel
     import('./ui/online.js').then((m) => m.leaveOnlineSession()); // leaves the room/rematch listener too
   }
+  reveal = null;
   showScreen('setup');
 }
-$('btnQuit').onclick = quitToSetup;
 $('btnQuit2').onclick = quitToSetup;
 $('btnQuitGame').onclick = quitToSetup;
 
@@ -280,4 +337,5 @@ layout();
 window.__bool = {
   get match() { return match; },
   get renderer() { return renderer; },
+  get reveal() { return reveal; },
 };

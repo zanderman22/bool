@@ -105,14 +105,17 @@
   </div>
 </section>
 
-<!-- End of an end -->
-<section id="screen-endover" class="screen hidden">
+<!-- End of an end: a compact pill above the HUD, shown once the reveal has
+     played out, so the pitch (and the measurements on it) stays in view.
+     Leaving the match from here is the ✕ at the top, as during play. -->
+<section id="screen-endover" class="screen pill hidden">
   <div class="card">
-    <p class="eyebrow" id="eoEyebrow">END COMPLETE</p>
-    <h2 id="eoTitle">Result</h2>
-    <p class="blurb" id="eoDetail"></p>
+    <div class="pilltext">
+      <p class="eyebrow" id="eoEyebrow">END COMPLETE</p>
+      <h2 id="eoTitle">Result</h2>
+      <p class="blurb" id="eoDetail"></p>
+    </div>
     <button id="btnNext">Next level</button>
-    <button id="btnQuit" class="secondary">Main menu</button>
   </div>
 </section>
 
