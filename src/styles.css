@@ -154,6 +154,12 @@ canvas {
 }
 .hud-quit:active { opacity: 1; }
 
+.hud-sound { left: auto; right: 14px; padding: 0; z-index: 40; cursor: pointer; }
+.hud-sound .off { display: none; }
+.hud-sound.muted { opacity: 0.55; }
+.hud-sound.muted .on { display: none; }
+.hud-sound.muted .off { display: inline; }
+
 /* ---------------- Banner ---------------- */
 
 .banner {

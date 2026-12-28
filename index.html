@@ -17,6 +17,15 @@
      end-of-end/match-over screens only cover the gaps between ends. -->
 <button id="btnQuitGame" class="hud-quit hidden" aria-label="Leave match">✕</button>
 
+<!-- Sound on/off. Always available, menus included; the choice is remembered. -->
+<button id="btnSound" class="hud-quit hud-sound" aria-label="Sound on" aria-pressed="true">
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor" stroke="none" />
+    <path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    <path class="off" d="M16 9.5l5 5M21 9.5l-5 5" />
+  </svg>
+</button>
+
 <!-- Bottom HUD -->
 <div id="hud" class="hud hidden">
   <div class="side" id="side1">

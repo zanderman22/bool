@@ -16,12 +16,22 @@ import { updateHud, showBanner } from './ui/hud.js';
 import { showScreen } from './ui/screens.js';
 import { levelAt } from './levels/levels.js';
 import { getActiveRoomCode } from './net/session.js';
+import { createSound } from './audio/sound.js';
+import { SHOT } from './game/config.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 
 const renderer = createRenderer(canvas);
 const fx = createEffects();
+
+// Sound is synthesised (src/audio/sound.js) and, like the effects, only ever
+// listens to the match. Browsers will not start audio until the player has
+// touched the page, so the first tap or key press unlocks it.
+const sound = createSound();
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
+}
 let match = null;
 
 // The end-of-end reveal (src/render/reveal.js), alive from the moment an end
@@ -51,6 +61,7 @@ const aim = createAim(canvas, renderer, {
   getWorld: () => match.world,
   onShoot: (shot) => {
     if (!canShoot()) return;
+    sound.thrown(shot.power);
     if (online) {
       online.onLocalShot(shot);
       vibrate(12);
@@ -97,14 +108,44 @@ function frame(now) {
     }
 
     aim.tick();
-    pushEvents(fx, match.world.events);
+    hearFrame();
+    pushEvents(fx, match.world.events);   // drains the events sound just read
     updateEffects(fx, dt);
-    updateLead(fx, match, dt, !!reveal);
+    const taken = updateLead(fx, match, dt, !!reveal);
+    if (taken) sound.leadTaken(taken);
     renderer.draw(match, aim.aim, fx, reveal);
     updateHud(match, hudView());
   }
 }
 requestAnimationFrame(frame);
+
+/** Everything the match sounds like this frame. */
+function hearFrame() {
+  const events = match.world.events;
+  sound.playEvents(events);
+  if (events.some((e) => e.type === 'hit' && e.kind === 'ball' && e.strength > 0.5)) vibrate(8);
+
+  // Gravel follows the fastest boule still moving.
+  let fastest = 0;
+  if (match.phase === 'simulating') {
+    for (const b of match.world.balls) {
+      if (b.state === 'live') fastest = Math.max(fastest, Math.hypot(b.vx, b.vy));
+    }
+  }
+  sound.setRoll(fastest / (SHOT.maxLaunchSpeed * 0.6));
+  sound.setDraw(aim.aim.active ? aim.aim.power : 0);
+
+  // One note per measurement as the reveal reaches it. A skipped reveal
+  // lands them all at once: voice only the last, not a chord of everything.
+  if (reveal) {
+    const hit = reveal.entries.filter((e) => reveal.t >= e.hit);
+    if (hit.length > reveal.heard) {
+      const e = hit[hit.length - 1];
+      sound.measured(e.scores, hit.filter((x) => x.scores).length - 1);
+      reveal.heard = hit.length;
+    }
+  }
+}
 
 function onPhaseChange(from) {
   if (from === 'simulating' && match.phase === 'aiming') aim.cancel();
@@ -117,6 +158,9 @@ function onPhaseChange(from) {
 
 function startReveal({ instant = false } = {}) {
   reveal = createReveal(match, { instant: instant || reducedMotion() });
+  // Coming back to an end that was already over (reconnect) is silent.
+  reveal.silent = instant;
+  reveal.heard = instant ? reveal.entries.length : 0;
   if (revealDone(reveal)) presentResult();
 }
 
@@ -124,7 +168,7 @@ function startReveal({ instant = false } = {}) {
 function presentResult() {
   if (!reveal || reveal.presented) return;
   reveal.presented = true;
-  if (match.phase === 'matchover') showMatchOver();
+  if (match.phase === 'matchover') { showMatchOver(); if (!reveal.silent) sound.matchWon(); }
   else showEndOver();
 }
 
@@ -213,6 +257,10 @@ export function enterOnlineMatch(m, { myPlayer, onLocalShot, onLocalAdvance, onR
   endOnlineMatch(); // replace any previous online session first (e.g. a rematch's new match)
   match = m;
   reveal = null;
+  // A match rebuilt by replay() arrives with every collision of its current
+  // end still queued in world.events. They are history, not something
+  // happening now -- drop them rather than voice and draw them all at once.
+  match.world.events.length = 0;
   online = { myPlayer, onLocalShot, onLocalAdvance, onRematch, onMatchOver, cleanup };
   layout();
   // A freshly-started match always lands in 'aiming'. A *reconstructed* one
@@ -306,6 +354,14 @@ $('btnLocal').addEventListener('pointerenter', revealSecondName);
 $('name1').addEventListener('focus', revealSecondName);
 function revealSecondName() { $('name2Field').classList.remove('hidden'); }
 
+const btnSound = $('btnSound');
+btnSound.onclick = () => sound.toggleMuted();
+sound.onMuteChange((muted) => {
+  btnSound.classList.toggle('muted', muted);
+  btnSound.setAttribute('aria-pressed', String(!muted));
+  btnSound.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
+});
+
 function vibrate(ms) { try { navigator.vibrate?.(ms); } catch { /* unsupported */ } }
 
 // --- boot ------------------------------------------------------------------
@@ -338,4 +394,5 @@ window.__bool = {
   get match() { return match; },
   get renderer() { return renderer; },
   get reveal() { return reveal; },
+  get sound() { return sound; },
 };
