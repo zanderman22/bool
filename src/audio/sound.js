@@ -3,9 +3,11 @@
 //
 // Everything is synthesised with WebAudio at the moment it is needed: there
 // are no audio files to load, which keeps the "no build step, no assets"
-// rule. The character is steel boules on gravel -- short bright clacks, a
-// gritty crunch while a boule rolls, dull boards, struck metal for bumpers
-// and the scoring notes -- rather than arcade bleeps.
+// rule. The character is steel boules on gravel -- short bright clacks, dull
+// boards, struck metal for bumpers and the scoring notes -- rather than arcade
+// bleeps. Everything is a one-shot tied to something that just happened;
+// there are no continuous beds (a rolling-gravel loop and a pull-back tension
+// tone were tried and dropped, Dec 2026).
 //
 // Like the visual effects, this lives entirely outside the simulation. It is
 // driven by the events the world already emits and by what is on screen, and
@@ -27,8 +29,6 @@ export function createSound() {
   let ctx = null;        // created on the first user gesture, as browsers require
   let master = null;
   let noise = null;      // 2 s of white noise, shared by every burst
-  let roll = null;       // { gain, filter, src } -- the gravel loop
-  let draw = null;       // { gain, filter } -- the pull-back tension
   let muted = false;
   try { muted = localStorage.getItem(STORE_KEY) === '1'; } catch { /* private mode */ }
 
@@ -52,25 +52,8 @@ export function createSound() {
       master.connect(comp).connect(ctx.destination);
 
       noise = makeNoise(ctx);
-      roll = makeLoop(makeGravel(ctx), 1100, 0.8);
-      draw = makeLoop(noise, 300, 7);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  }
-
-  function makeLoop(buffer, freq, q) {
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = freq;
-    filter.Q.value = q;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(master);
-    src.start();
-    return { src, filter, gain };
   }
 
   // A tab left in the background should not keep an audio clock running.
@@ -190,25 +173,6 @@ export function createSound() {
     burst('bandpass', 1300, 0.7, 0.4 + 0.9 * power, 0.16, { attack: 0.004 });
   }
 
-  /** Gravel under a rolling boule. `speed` is 0..1 of a full-power throw. */
-  function setRoll(speed) {
-    if (!roll) return;
-    const s = ready() ? Math.max(0, Math.min(1, speed)) : 0;
-    const t = ctx.currentTime;
-    roll.gain.gain.setTargetAtTime(s > 0 ? Math.min(0.5, 0.05 + 0.5 * Math.pow(s, 0.7)) : 0, t, 0.06);
-    roll.filter.frequency.setTargetAtTime(800 + 2200 * s, t, 0.08);
-    roll.src.playbackRate.setTargetAtTime(0.7 + 0.8 * s, t, 0.08);
-  }
-
-  /** Pull-back tension, rising with power. 0 releases it. */
-  function setDraw(power) {
-    if (!draw) return;
-    const p = ready() ? Math.max(0, Math.min(1, power)) : 0;
-    const t = ctx.currentTime;
-    draw.gain.gain.setTargetAtTime(p > 0 ? 0.03 + 0.16 * p : 0, t, 0.04);
-    draw.filter.frequency.setTargetAtTime(260 + 1100 * p * p, t, 0.03);
-  }
-
   /** The point changes hands. */
   function leadTaken(owner) {
     if (!ready()) return;
@@ -235,7 +199,7 @@ export function createSound() {
   }
 
   return {
-    unlock, playEvents, thrown, setRoll, setDraw, leadTaken, measured, matchWon,
+    unlock, playEvents, thrown, leadTaken, measured, matchWon,
     setMuted,
     toggleMuted: () => setMuted(!muted),
     get muted() { return muted; },
@@ -253,30 +217,3 @@ function makeNoise(ctx) {
   return buf;
 }
 
-/**
- * Gravel: noise broken into irregular grains, so a rolling boule crunches
- * rather than hisses. The grain envelope is random bursts of varying size --
- * individual stones -- over a quiet bed.
- */
-function makeGravel(ctx) {
-  const n = Math.floor(ctx.sampleRate * 2.5);
-  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  let env = 0, low = 0;
-  for (let i = 0; i < n; i++) {
-    // A new stone every few milliseconds, each a different size.
-    if (Math.random() < 260 / ctx.sampleRate) env = Math.max(env, 0.25 + Math.random() * 0.75);
-    env *= 0.9965;
-    const white = Math.random() * 2 - 1;
-    low += (white - low) * 0.35;
-    d[i] = (low * 0.6 + white * 0.4) * (0.1 + env);
-  }
-  // Fade the ends into each other so the loop point is inaudible.
-  const fade = Math.floor(ctx.sampleRate * 0.05);
-  for (let i = 0; i < fade; i++) {
-    const k = i / fade;
-    d[i] *= k;
-    d[n - 1 - i] *= k;
-  }
-  return buf;
-}

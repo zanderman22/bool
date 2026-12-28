@@ -10,46 +10,195 @@ import { leadState } from '../game/measure.js';
 
 export function createEffects() {
   return {
+    time: 0,
     rings: [], maxRings: 40,
+    // Sparks, dust and droplets: short-lived points with a velocity.
+    parts: [], maxParts: 140,
+    // Per-boule render state, keyed by ball id: the orientation that makes a
+    // boule visibly roll, and a short trail behind a fast one.
+    balls: new Map(),
+    // Obstacles reacting to being struck: bumpers by position, walls by index.
+    bumps: new Map(),
+    shivers: new Map(),
     // Who holds the point, smoothed for drawing. `owner` is 0 when nobody does.
     lead: { owner: 0, x: 0, y: 0, r: 0, alpha: 0, flash: 0, cooldown: 0, time: 0 },
   };
 }
 
-export function pushEvents(fx, events) {
+export const bumperKey = (o) => `${o.x},${o.y}`;
+
+function ring(fx, r) { if (fx.rings.length < fx.maxRings) fx.rings.push(r); }
+
+/** Throw `n` particles out from a point. */
+function scatter(fx, x, y, n, { speed, life, color, size, drag = 5, streak = 0 }) {
+  for (let i = 0; i < n && fx.parts.length < fx.maxParts; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = speed * (0.35 + Math.random() * 0.65);
+    fx.parts.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0,
+      life: life * (0.6 + Math.random() * 0.4),
+      color, size: size * (0.6 + Math.random() * 0.6), drag, streak,
+    });
+  }
+}
+
+/** The wall a boule at (x,y) has just struck, with the direction of the blow. */
+function struckWall(world, x, y) {
+  let best = null;
+  world.obstacles.forEach((o, index) => {
+    if (o.type !== 'wall') return;
+    const cx = Math.max(o.x, Math.min(x, o.x + o.w));
+    const cy = Math.max(o.y, Math.min(y, o.y + o.h));
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < 60 && (!best || d < best.d)) best = { index, d, nx: d ? (cx - x) / d : 0, ny: d ? (cy - y) / d : 0 };
+  });
+  return best;
+}
+
+/**
+ * Turn this frame's collision events into effects, then drain them. `world`
+ * is only read, to find which obstacle an event belongs to.
+ */
+export function pushEvents(fx, events, world) {
   for (const e of events) {
-    if (fx.rings.length >= fx.maxRings) break;
     if (e.type === 'hit') {
-      fx.rings.push({
+      ring(fx, {
         x: e.x, y: e.y, t: 0,
         life: 0.32 + 0.25 * e.strength,
         r0: 14, r1: 40 + 90 * e.strength,
         color: e.kind === 'bumper' ? THEME.bumperGlow : 'rgba(255,255,255,0.75)',
         width: 2 + 3 * e.strength,
       });
+
+      if (e.kind === 'bumper') {
+        fx.bumps.set(`${e.x},${e.y}`, { t: 0 });
+        scatter(fx, e.x, e.y, 6, { speed: 520, life: 0.35, color: '#FFD9A0', size: 5, streak: 0.03 });
+      } else if (e.kind === 'ball') {
+        // Steel on steel throws sparks, more of them the harder the blow.
+        if (e.strength > 0.3) {
+          scatter(fx, e.x, e.y, 2 + Math.round(9 * e.strength), {
+            speed: 300 + 700 * e.strength, life: 0.34, color: '#FFF3C4', size: 4.5, streak: 0.035,
+          });
+        }
+      } else {
+        // A board: no sparks, a puff of dust, and the wall itself gives.
+        if (e.strength > 0.25) {
+          scatter(fx, e.x, e.y, 2 + Math.round(4 * e.strength), {
+            speed: 160 + 200 * e.strength, life: 0.4, color: 'rgba(255,248,238,0.8)', size: 6, drag: 7,
+          });
+        }
+        const w = e.kind === 'wall' && world ? struckWall(world, e.x, e.y) : null;
+        if (w) fx.shivers.set(w.index, { t: 0, nx: w.nx, ny: w.ny, amp: 3 + 9 * e.strength });
+      }
     } else if (e.type === 'sink') {
-      fx.rings.push({
-        x: e.x, y: e.y, t: 0, life: 0.7,
-        r0: 8, r1: 70,
-        color: THEME.moatEdge, width: 3,
-      });
-      fx.rings.push({
-        x: e.x, y: e.y, t: 0, life: 0.55,
-        r0: 4, r1: 46,
-        color: ownerColor(e.owner), width: 2,
-      });
+      // A splash: ripples spreading in the moat, and droplets thrown clear.
+      ring(fx, { x: e.x, y: e.y, t: 0, life: 0.7, r0: 8, r1: 70, color: THEME.moatEdge, width: 3 });
+      ring(fx, { x: e.x, y: e.y, t: -0.12, life: 0.8, r0: 6, r1: 96, color: 'rgba(190,255,245,0.5)', width: 2 });
+      ring(fx, { x: e.x, y: e.y, t: 0, life: 0.55, r0: 4, r1: 46, color: ownerColor(e.owner), width: 2 });
+      scatter(fx, e.x, e.y, 14, { speed: 560, life: 0.6, color: 'rgba(205,255,248,0.95)', size: 8, drag: 3.5 });
+      scatter(fx, e.x, e.y, 4, { speed: 260, life: 0.5, color: ownerColor(e.owner), size: 6, drag: 4 });
     }
   }
   events.length = 0;
 }
 
 export function updateEffects(fx, dt) {
+  fx.time += dt;
   for (let i = fx.rings.length - 1; i >= 0; i--) {
     const r = fx.rings[i];
     r.t += dt;
     if (r.t >= r.life) fx.rings.splice(i, 1);
   }
+  for (let i = fx.parts.length - 1; i >= 0; i--) {
+    const p = fx.parts[i];
+    p.t += dt;
+    if (p.t >= p.life) { fx.parts.splice(i, 1); continue; }
+    const k = Math.exp(-p.drag * dt);
+    p.vx *= k; p.vy *= k;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (const [key, b] of fx.bumps) { b.t += dt; if (b.t > 0.7) fx.bumps.delete(key); }
+  for (const [key, s] of fx.shivers) { s.t += dt; if (s.t > 0.45) fx.shivers.delete(key); }
 }
+
+/** How far a struck bumper is squashed (scale) and lit (0..1) right now. */
+export function bumpState(fx, o) {
+  const b = fx.bumps.get(bumperKey(o));
+  if (!b) return { scale: 1, flash: 0 };
+  return { scale: 1 - 0.2 * Math.exp(-9 * b.t) * Math.sin(32 * b.t), flash: Math.exp(-6 * b.t) };
+}
+
+/** A struck wall's current displacement: pushed along the blow, then ringing back. */
+export function shiverOffset(fx, index) {
+  const s = fx.shivers.get(index);
+  if (!s) return null;
+  const d = s.amp * Math.exp(-11 * s.t) * Math.cos(46 * s.t);
+  return { x: s.nx * d, y: s.ny * d };
+}
+
+// ---------------------------------------------------------------------------
+// Rolling
+//
+// A boule is drawn as a sphere with grooves, and a sphere only looks like it
+// is rolling if the grooves turn as it moves. Each ball carries a 3x3
+// orientation here, turned every frame by exactly the distance it travelled.
+// This is render state: it starts at a random orientation and is never read
+// by the simulation.
+// ---------------------------------------------------------------------------
+
+function randomOrientation() {
+  let R = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  R = rotate(R, 1, 0, Math.random() * Math.PI * 2);
+  R = rotate(R, 0, 1, Math.random() * Math.PI * 2);
+  return R;
+}
+
+/** Turn orientation R by `angle` about the in-plane axis (ax, ay, 0). */
+function rotate(R, ax, ay, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  // Rodrigues' rotation about a unit axis with no z component.
+  const M = [
+    t * ax * ax + c, t * ax * ay, s * ay,
+    t * ax * ay, t * ay * ay + c, -s * ax,
+    -s * ay, s * ax, c,
+  ];
+  const out = new Array(9);
+  for (let r = 0; r < 3; r++) {
+    for (let k = 0; k < 3; k++) {
+      out[r * 3 + k] = M[r * 3] * R[k] + M[r * 3 + 1] * R[3 + k] + M[r * 3 + 2] * R[6 + k];
+    }
+  }
+  return out;
+}
+
+const TRAIL_LIFE = 0.16;
+
+export function trackBalls(fx, world, dt) {
+  const seen = new Set();
+  for (const b of world.balls) {
+    if (b.state === 'dead') continue;
+    seen.add(b.id);
+    let st = fx.balls.get(b.id);
+    if (!st) {
+      st = { x: b.x, y: b.y, R: randomOrientation(), trail: [] };
+      fx.balls.set(b.id, st);
+    }
+    const dx = b.x - st.x, dy = b.y - st.y;
+    const dist = Math.hypot(dx, dy);
+    // Rolling without slipping: turn by distance / radius, about the axis
+    // lying across the direction of travel. A jump (reconnect) is not a roll.
+    if (dist > 0.01 && dist < 300) st.R = rotate(st.R, -dy / dist, dx / dist, dist / b.r);
+    st.x = b.x; st.y = b.y;
+
+    for (const p of st.trail) p.t += dt;
+    while (st.trail.length && st.trail[0].t > TRAIL_LIFE) st.trail.shift();
+    const speed = Math.hypot(b.vx, b.vy);
+    if (b.state === 'live' && speed > 650) st.trail.push({ x: b.x, y: b.y, t: 0, k: Math.min(1, (speed - 650) / 900) });
+  }
+  for (const id of fx.balls.keys()) if (!seen.has(id)) fx.balls.delete(id);
+}
+
+export const TRAIL = { life: TRAIL_LIFE };
 
 /**
  * Track who holds the point. The ring eases toward the leading boule rather
@@ -93,6 +242,7 @@ export function updateLead(fx, match, dt, quiet = false) {
 
 export function drawEffects(ctx, fx, toScreen, scale) {
   for (const r of fx.rings) {
+    if (r.t < 0) continue; // a delayed ripple
     const k = r.t / r.life;
     const rad = (r.r0 + (r.r1 - r.r0) * easeOut(k)) * scale;
     const p = toScreen(r.x, r.y);
@@ -105,6 +255,29 @@ export function drawEffects(ctx, fx, toScreen, scale) {
     ctx.stroke();
     ctx.restore();
   }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const q of fx.parts) {
+    const k = q.t / q.life;
+    const p = toScreen(q.x, q.y);
+    ctx.globalAlpha = 1 - k * k;
+    if (q.streak) {
+      // A spark: a short streak along its direction of travel.
+      ctx.strokeStyle = q.color;
+      ctx.lineWidth = q.size * (1 - 0.6 * k) * scale;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - q.vx * q.streak * scale, p.y - q.vy * q.streak * scale);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = q.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, q.size * (1 - 0.5 * k) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);

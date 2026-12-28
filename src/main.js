@@ -9,7 +9,7 @@
 import { createMatch, applyShot, updateMatch, nextEnd, startEnd } from './game/match.js';
 import { RULES } from './game/config.js';
 import { createRenderer } from './render/renderer.js';
-import { createEffects, pushEvents, updateEffects, updateLead } from './render/effects.js';
+import { createEffects, pushEvents, updateEffects, updateLead, trackBalls } from './render/effects.js';
 import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
@@ -17,7 +17,6 @@ import { showScreen } from './ui/screens.js';
 import { levelAt } from './levels/levels.js';
 import { getActiveRoomCode } from './net/session.js';
 import { createSound } from './audio/sound.js';
-import { SHOT } from './game/config.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -109,8 +108,9 @@ function frame(now) {
 
     aim.tick();
     hearFrame();
-    pushEvents(fx, match.world.events);   // drains the events sound just read
+    pushEvents(fx, match.world.events, match.world);   // drains the events sound just read
     updateEffects(fx, dt);
+    trackBalls(fx, match.world, dt);
     const taken = updateLead(fx, match, dt, !!reveal);
     if (taken) sound.leadTaken(taken);
     renderer.draw(match, aim.aim, fx, reveal);
@@ -124,16 +124,6 @@ function hearFrame() {
   const events = match.world.events;
   sound.playEvents(events);
   if (events.some((e) => e.type === 'hit' && e.kind === 'ball' && e.strength > 0.5)) vibrate(8);
-
-  // Gravel follows the fastest boule still moving.
-  let fastest = 0;
-  if (match.phase === 'simulating') {
-    for (const b of match.world.balls) {
-      if (b.state === 'live') fastest = Math.max(fastest, Math.hypot(b.vx, b.vy));
-    }
-  }
-  sound.setRoll(fastest / (SHOT.maxLaunchSpeed * 0.6));
-  sound.setDraw(aim.aim.active ? aim.aim.power : 0);
 
   // One note per measurement as the reveal reaches it. A skipped reveal
   // lands them all at once: voice only the last, not a chord of everything.

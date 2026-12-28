@@ -10,7 +10,7 @@
 
 import { PITCH, BALL, THROW_LINE, SOLO } from '../game/config.js';
 import { THEME, ownerColor } from './theme.js';
-import { drawEffects } from './effects.js';
+import { drawEffects, bumpState, shiverOffset, TRAIL } from './effects.js';
 import { drawReveal } from './reveal.js';
 
 export function createRenderer(canvas) {
@@ -57,11 +57,16 @@ export function createRenderer(canvas) {
     drawPitch(ctx);
     if (match.mode === 'solo') drawSoloRing(ctx, match);
     drawThrowLine(ctx);
-    for (const o of match.world.obstacles) drawObstacle(ctx, o);
+    // Shadows first, so everything that stands on the pitch sits above them.
+    const obstacles = match.world.obstacles;
+    obstacles.forEach((o, i) => drawObstacleShadow(ctx, o, i, fx));
+    obstacles.forEach((o, i) => drawObstacle(ctx, o, i, fx));
     drawLeadRing(ctx, fx.lead);
     if (match.phase === 'aiming') drawReadyBoule(ctx, match);
     if (aim && aim.active) drawAim(ctx, aim);
-    for (const b of match.world.balls) drawBall(ctx, b, match);
+    for (const b of match.world.balls) drawTrail(ctx, b, fx);
+    for (const b of match.world.balls) drawBallShadow(ctx, b);
+    for (const b of match.world.balls) drawBall(ctx, b, fx);
     drawReveal(ctx, reveal);
 
     ctx.restore();
@@ -172,33 +177,58 @@ function drawLeadRing(ctx, L) {
 function drawReadyBoule(ctx, match) {
   const color = ownerColor(match.current);
   ctx.save();
-  ctx.globalAlpha = 0.9;
   ctx.shadowColor = color;
   ctx.shadowBlur = 22;
-
-  const g = ctx.createRadialGradient(
-    THROW_LINE.x - BALL.r * 0.35, THROW_LINE.y - BALL.r * 0.4, BALL.r * 0.15,
-    THROW_LINE.x, THROW_LINE.y, BALL.r,
-  );
-  g.addColorStop(0, 'rgba(255,255,255,0.9)');
-  g.addColorStop(0.6, color);
-  g.addColorStop(1, color);
-  ctx.fillStyle = g;
+  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(THROW_LINE.x, THROW_LINE.y, BALL.r, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+  drawGroundShadow(ctx, THROW_LINE.x, THROW_LINE.y, BALL.r, 1);
+  drawSphere(ctx, THROW_LINE.x, THROW_LINE.y, BALL.r, color, READY_ORIENTATION, true);
+}
 
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+// The light comes from the upper left; shadows fall to the lower right.
+const SHADOW = { dx: 7, dy: 11, color: 'rgba(6,46,42,0.26)' };
+const READY_ORIENTATION = [0.8, 0.36, 0.48, -0.6, 0.48, 0.64, 0, -0.8, 0.6];
+
+function drawObstacleShadow(ctx, o, index, fx) {
+  if (o.type === 'moat') return; // a moat is a hole, it casts nothing
+  ctx.save();
+  ctx.fillStyle = SHADOW.color;
+  ctx.translate(SHADOW.dx, SHADOW.dy);
+  switch (o.type) {
+    case 'wall': {
+      const off = shiverOffset(fx, index);
+      if (off) ctx.translate(off.x, off.y);
+      roundRect(ctx, o.x, o.y, o.w, o.h, o.cr || 6);
+      ctx.fill();
+      break;
+    }
+    case 'bumper': {
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r * bumpState(fx, o).scale, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'spinner': {
+      ctx.translate(o.x, o.y);
+      ctx.rotate(o.angle);
+      roundRect(ctx, -o.length / 2, -o.thick / 2, o.length, o.thick, o.thick / 2);
+      ctx.fill();
+      break;
+    }
+  }
   ctx.restore();
 }
 
-function drawObstacle(ctx, o) {
+function drawObstacle(ctx, o, index, fx) {
   ctx.save();
   switch (o.type) {
     case 'wall': {
+      // A struck wall gives along the blow and rings back.
+      const off = shiverOffset(fx, index);
+      if (off) ctx.translate(off.x, off.y);
       ctx.fillStyle = THEME.wall;
       roundRect(ctx, o.x, o.y, o.w, o.h, o.cr || 6);
       ctx.fill();
@@ -207,28 +237,47 @@ function drawObstacle(ctx, o) {
       ctx.fill();
       ctx.shadowBlur = 0;
       drawWallStripes(ctx, o);
+      // A lit top edge, so the wall reads as standing proud of the pitch.
+      ctx.save();
+      roundRect(ctx, o.x, o.y, o.w, o.h, o.cr || 6);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(o.x, o.y + o.h);
+      ctx.lineTo(o.x, o.y);
+      ctx.lineTo(o.x + o.w, o.y);
+      ctx.stroke();
+      ctx.restore();
       break;
     }
     case 'moat': {
-      ctx.fillStyle = THEME.moat;
-      roundRect(ctx, o.x, o.y, o.w, o.h, 22);
-      ctx.fill();
-      ctx.strokeStyle = THEME.moatEdge;
-      ctx.lineWidth = 3;
-      ctx.stroke();
+      drawMoat(ctx, o, fx.time);
       break;
     }
     case 'bumper': {
+      // Struck: squashes, springs back past its size, and lights up.
+      const { scale, flash } = bumpState(fx, o);
+      const r = o.r * scale;
       ctx.shadowColor = THEME.bumperGlow;
-      ctx.shadowBlur = 28;
+      ctx.shadowBlur = 28 + 40 * flash;
       ctx.fillStyle = THEME.bumper;
       ctx.beginPath();
-      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(120,170,255,0.35)';
+      // Domed: lit from the upper left like the boules.
+      const g = ctx.createRadialGradient(o.x - r * 0.35, o.y - r * 0.4, r * 0.1, o.x, o.y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.9)');
+      g.addColorStop(0.7, 'rgba(255,247,234,0)');
+      g.addColorStop(1, 'rgba(120,80,30,0.22)');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.fillStyle = flash > 0.02
+        ? `rgba(${Math.round(120 + 135 * flash)},${Math.round(170 - 10 * flash)},${Math.round(255 - 175 * flash)},${0.35 + 0.55 * flash})`
+        : 'rgba(120,170,255,0.35)';
       ctx.beginPath();
-      ctx.arc(o.x, o.y, o.r * 0.55, 0, Math.PI * 2);
+      ctx.arc(o.x, o.y, r * 0.55, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -247,6 +296,49 @@ function drawObstacle(ctx, o) {
     }
   }
   ctx.restore();
+}
+
+/**
+ * A moat: sunk below the pitch (a shadow under its upper-left lip) with slow
+ * light moving across the water. `time` is render time, not simulation time.
+ */
+function drawMoat(ctx, o, time) {
+  ctx.fillStyle = THEME.moat;
+  roundRect(ctx, o.x, o.y, o.w, o.h, 22);
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  // Depth: the lip nearest the light throws shade onto the water.
+  const lip = ctx.createLinearGradient(o.x, o.y, o.x + 40, o.y + 60);
+  lip.addColorStop(0, 'rgba(0,0,0,0.38)');
+  lip.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = lip;
+  ctx.fillRect(o.x, o.y, o.w, o.h);
+
+  // Shimmer: a few soft wavering bands drifting down the moat.
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5;
+  const bands = Math.max(2, Math.round(o.h / 90));
+  const spacing = o.h / bands;
+  for (let i = 0; i < bands + 1; i++) {
+    const phase = (time * 9 + i * spacing) % (o.h + spacing) - spacing / 2;
+    const y = o.y + phase;
+    const edge = Math.min(1, Math.min(phase + spacing / 2, o.h + spacing / 2 - phase) / 40);
+    ctx.strokeStyle = `rgba(160,255,244,${0.13 * Math.max(0, edge)})`;
+    ctx.beginPath();
+    for (let x = o.x + 14; x <= o.x + o.w - 14; x += 14) {
+      const wy = y + Math.sin(x * 0.045 + time * 1.3 + i * 1.7) * 6;
+      if (x === o.x + 14) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  roundRect(ctx, o.x, o.y, o.w, o.h, 22);
+  ctx.strokeStyle = THEME.moatEdge;
+  ctx.lineWidth = 3;
+  ctx.stroke();
 }
 
 /**
@@ -272,42 +364,157 @@ function drawWallStripes(ctx, o) {
   ctx.restore();
 }
 
-function drawBall(ctx, b, match) {
+// ---------------------------------------------------------------------------
+// Boules
+// ---------------------------------------------------------------------------
+
+const sinkScale = (b) => (b.state === 'sinking' ? 1 - b.sink * 0.65 : 1);
+const sinkAlpha = (b) => (b.state === 'sinking' ? 1 - b.sink : 1);
+
+/** A soft contact shadow, offset away from the light. */
+function drawGroundShadow(ctx, x, y, r, alpha) {
+  const sx = x + SHADOW.dx * (r / BALL.r), sy = y + SHADOW.dy * (r / BALL.r);
+  const g = ctx.createRadialGradient(sx, sy, r * 0.35, sx, sy, r * 1.22);
+  g.addColorStop(0, `rgba(6,46,42,${0.42 * alpha})`);
+  g.addColorStop(1, 'rgba(6,46,42,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r * 1.22, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBallShadow(ctx, b) {
+  if (b.state === 'dead') return;
+  drawGroundShadow(ctx, b.x, b.y, b.r * sinkScale(b), sinkAlpha(b));
+}
+
+/** A fading streak behind a boule that is really moving. */
+function drawTrail(ctx, b, fx) {
+  const st = fx.balls.get(b.id);
+  if (!st || st.trail.length < 2 || b.state !== 'live') return;
+  const color = hex(ownerColor(b.owner));
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 1; i < st.trail.length; i++) {
+    const p = st.trail[i], q = st.trail[i - 1];
+    const age = 1 - p.t / TRAIL.life;
+    ctx.strokeStyle = rgba(color, 0.32 * age * p.k);
+    ctx.lineWidth = b.r * 1.5 * age;
+    ctx.beginPath();
+    ctx.moveTo(q.x, q.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBall(ctx, b, fx) {
   if (b.state === 'dead') return;
   const color = ownerColor(b.owner);
-  const alpha = b.state === 'sinking' ? 1 - b.sink : 1;
-  const radius = b.r * (b.state === 'sinking' ? 1 - b.sink * 0.65 : 1);
+  const radius = b.r * sinkScale(b);
+  const st = fx.balls.get(b.id);
 
   ctx.save();
-  ctx.globalAlpha = alpha;
-
+  ctx.globalAlpha = sinkAlpha(b);
   if (b.owner === 0) {
     // The jack: small, bright, and unmistakable.
     ctx.shadowColor = color;
     ctx.shadowBlur = 26;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
   }
+  // Boules carry grooves that turn as they roll; the jack is a plain ball.
+  drawSphere(ctx, b.x, b.y, radius, color, st ? st.R : READY_ORIENTATION, b.owner !== 0);
+  ctx.restore();
+}
 
-  // Body, with a light source up and to the left so balls read as spheres.
-  const g = ctx.createRadialGradient(
-    b.x - radius * 0.35, b.y - radius * 0.4, radius * 0.15,
-    b.x, b.y, radius,
-  );
-  g.addColorStop(0, mix(color, '#ffffff', 0.55));
-  g.addColorStop(0.65, color);
-  g.addColorStop(1, mix(color, '#000000', 0.4));
+// Grooves, as on a real boule: a pair of parallel rings around one axis and a
+// single ring around another. Each is [axis index in the body frame, height].
+const GROOVES = [[0, 0.4], [0, -0.4], [1, 0]];
+
+/**
+ * A lit sphere at (x,y). `R` is its 3x3 orientation; the grooves are fixed to
+ * the body and projected through it, which is what makes the boule visibly
+ * roll rather than slide.
+ */
+function drawSphere(ctx, x, y, r, color, R, grooved) {
+  // Body, with a light source up and to the left.
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
+  g.addColorStop(0, mix(color, '#ffffff', 0.5));
+  g.addColorStop(0.6, color);
+  g.addColorStop(1, mix(color, '#000000', 0.42));
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
+  ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.shadowBlur = 0;
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = b.owner === 0 ? 3 : 2;
+  if (grooved) {
+    ctx.save();
+    ctx.clip();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = r * 0.1;
+    ctx.strokeStyle = rgba(mixHex(color, '#000000', 0.55), 0.6);
+    for (const [axis, h] of GROOVES) drawGroove(ctx, x, y, r, R, axis, h);
+    ctx.restore();
+
+    // Re-shade the limb so the grooves sink into the sphere instead of
+    // sitting flat on top of it.
+    const shade = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.2, x, y, r);
+    shade.addColorStop(0, 'rgba(255,255,255,0)');
+    shade.addColorStop(0.75, 'rgba(0,0,0,0)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Specular highlight: a soft bloom and a small hard glint. These stay put
+  // while the grooves turn underneath, as a highlight does on a real sphere.
+  const hx = x - r * 0.36, hy = y - r * 0.42;
+  const bloom = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 0.55);
+  bloom.addColorStop(0, 'rgba(255,255,255,0.75)');
+  bloom.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = bloom;
   ctx.beginPath();
-  ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.arc(hx, hy, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, r * 0.17, r * 0.1, -Math.PI / 4, 0, Math.PI * 2);
+  ctx.fill();
 
-  ctx.restore();
+  // A thin bright rim keeps the boule crisp against the pitch.
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = r < 24 ? 2.5 : 1.8;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** One groove: a ring around body axis `axis` at height `h`, front half only. */
+function drawGroove(ctx, x, y, r, R, axis, h) {
+  // The body axes in world space are the columns of R.
+  const col = (i) => [R[i], R[3 + i], R[6 + i]];
+  const n = col(axis), u = col((axis + 1) % 3), v = col((axis + 2) % 3);
+  const k = Math.sqrt(1 - h * h);
+  const STEPS = 28;
+  let drawing = false;
+  ctx.beginPath();
+  for (let i = 0; i <= STEPS; i++) {
+    const a = (i / STEPS) * Math.PI * 2;
+    const c = Math.cos(a) * k, s = Math.sin(a) * k;
+    const px = n[0] * h + u[0] * c + v[0] * s;
+    const py = n[1] * h + u[1] * c + v[1] * s;
+    const pz = n[2] * h + u[2] * c + v[2] * s;
+    if (pz <= 0) { drawing = false; continue; } // behind the boule
+    if (drawing) ctx.lineTo(x + px * r, y + py * r);
+    else { ctx.moveTo(x + px * r, y + py * r); drawing = true; }
+  }
+  ctx.stroke();
 }
 
 function drawAim(ctx, aim) {
