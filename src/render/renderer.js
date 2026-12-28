@@ -10,7 +10,7 @@
 
 import { PITCH, BALL, THROW_LINE, SOLO } from '../game/config.js';
 import { THEME, ownerColor } from './theme.js';
-import { drawEffects, bumpState, shiverOffset, TRAIL } from './effects.js';
+import { drawEffects, bumpState, shiverOffset, TRAIL, pullOffset, slingRecoil } from './effects.js';
 import { drawReveal } from './reveal.js';
 
 export function createRenderer(canvas) {
@@ -62,8 +62,12 @@ export function createRenderer(canvas) {
     obstacles.forEach((o, i) => drawObstacleShadow(ctx, o, i, fx));
     obstacles.forEach((o, i) => drawObstacle(ctx, o, i, fx));
     drawLeadRing(ctx, fx.lead);
-    if (match.phase === 'aiming') drawReadyBoule(ctx, match);
     if (aim && aim.active) drawAim(ctx, aim);
+    // While aiming, the waiting boule is drawn back against the sling.
+    const pulled = match.phase === 'aiming' && aim && aim.active && aim.power > 0;
+    const pull = pulled ? pullOffset(aim.angle, aim.power) : null;
+    drawSling(ctx, pull, pulled ? aim.power : 0, slingRecoil(fx));
+    if (match.phase === 'aiming') drawReadyBoule(ctx, fx.ready, pull, pulled ? aim.power : 0, fx.time);
     for (const b of match.world.balls) drawTrail(ctx, b, fx);
     for (const b of match.world.balls) drawBallShadow(ctx, b);
     for (const b of match.world.balls) drawBall(ctx, b, fx);
@@ -171,21 +175,71 @@ function drawLeadRing(ctx, L) {
  * The boule waiting to be thrown, in the current player's colour.
  *
  * Without this the throwing circle sits empty and there is no indication of
- * whose turn it is on the pitch itself — you have to read the HUD. Showing the
- * ball you are about to throw is also what makes the pull-back gesture legible.
+ * whose turn it is on the pitch itself — you have to read the HUD. It rolls in
+ * from its owner's side at the start of the turn (`ready`, see effects.js) and
+ * draws back against the sling while aiming (`pull`).
  */
-function drawReadyBoule(ctx, match) {
-  const color = ownerColor(match.current);
+function drawReadyBoule(ctx, ready, pull, power, time) {
+  if (!ready.owner) return;
+  const color = ownerColor(ready.owner);
+  let x = ready.x + (pull ? pull.x : 0);
+  let y = THROW_LINE.y + (pull ? pull.y : 0);
+  // Near full draw the boule trembles against the bands.
+  if (power > 0.85) {
+    const shake = (power - 0.85) / 0.15 * 1.6;
+    x += Math.sin(time * 71) * shake;
+    y += Math.cos(time * 83) * shake;
+  }
+
+  ctx.save();
+  // Rolling in, it emerges from the edge of the pitch rather than the screen.
+  roundRect(ctx, 0, 0, PITCH.W, PITCH.H, 26);
+  ctx.clip();
   ctx.save();
   ctx.shadowColor = color;
   ctx.shadowBlur = 22;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(THROW_LINE.x, THROW_LINE.y, BALL.r, 0, Math.PI * 2);
+  ctx.arc(x, y, BALL.r, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  drawGroundShadow(ctx, THROW_LINE.x, THROW_LINE.y, BALL.r, 1);
-  drawSphere(ctx, THROW_LINE.x, THROW_LINE.y, BALL.r, color, READY_ORIENTATION, true);
+  drawGroundShadow(ctx, x, y, BALL.r, 1);
+  drawSphere(ctx, x, y, BALL.r, color, ready.R || READY_ORIENTATION, true);
+  ctx.restore();
+}
+
+/**
+ * The sling: two bands from the rim of the throwing circle to the drawn-back
+ * boule, thinning as they stretch. After a release, `recoil` gives the point
+ * the empty bands are snapping back through.
+ */
+function drawSling(ctx, pull, power, recoil) {
+  const apex = pull || recoil;
+  if (!apex) return;
+  const len = Math.hypot(apex.x, apex.y);
+  if (len < 0.5) return;
+  const ux = apex.x / len, uy = apex.y / len;
+  const R = BALL.r + 16;
+  // Anchors on the circle's rim, either side of the line of the throw.
+  const ax = THROW_LINE.x - uy * R, ay = THROW_LINE.y + ux * R;
+  const bx = THROW_LINE.x + uy * R, by = THROW_LINE.y - ux * R;
+  // The bands wrap round the back of the boule.
+  const back = pull ? BALL.r * 0.7 : 0;
+  const px = THROW_LINE.x + apex.x + ux * back, py = THROW_LINE.y + apex.y + uy * back;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = pull ? 1 : recoil.alpha;
+  ctx.strokeStyle = 'rgba(6,46,42,0.25)';
+  ctx.lineWidth = 9 - 3 * power;
+  ctx.beginPath(); ctx.moveTo(ax + 3, ay + 5); ctx.lineTo(px + 3, py + 5); ctx.lineTo(bx + 3, by + 5); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,248,238,0.9)';
+  ctx.lineWidth = 6.5 - 2.5 * power;
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(px, py); ctx.lineTo(bx, by); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,248,238,0.95)';
+  for (const [x, y] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
 }
 
 // The light comes from the upper left; shadows fall to the lower right.
@@ -533,18 +587,7 @@ function drawAim(ctx, aim) {
     }
   }
 
-  // Pull-back indicator: the drag runs backwards from the throwing circle, so
-  // the gesture reads like drawing a bow.
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([10, 10]);
-  ctx.beginPath();
-  ctx.moveTo(THROW_LINE.x, THROW_LINE.y);
-  ctx.lineTo(THROW_LINE.x - aim.dx, THROW_LINE.y - aim.dy);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
   // Power arc around the throwing circle.
   const r = BALL.r + 30;
   ctx.lineWidth = 8;

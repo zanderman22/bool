@@ -7,6 +7,7 @@
 
 import { ownerColor, THEME } from './theme.js';
 import { leadState } from '../game/measure.js';
+import { PITCH, BALL, THROW_LINE } from '../game/config.js';
 
 export function createEffects() {
   return {
@@ -20,6 +21,11 @@ export function createEffects() {
     // Obstacles reacting to being struck: bumpers by position, walls by index.
     bumps: new Map(),
     shivers: new Map(),
+    // The boule waiting in the throwing circle: it rolls in from its owner's
+    // side at the start of each turn. `key` identifies the turn it belongs to.
+    ready: { key: '', owner: 0, t: 1, from: THROW_LINE.x, x: THROW_LINE.x, R: null },
+    // The sling's bands snapping back after a release.
+    sling: null,
     // Who holds the point, smoothed for drawing. `owner` is 0 when nobody does.
     lead: { owner: 0, x: 0, y: 0, r: 0, alpha: 0, flash: 0, cooldown: 0, time: 0 },
   };
@@ -117,6 +123,7 @@ export function updateEffects(fx, dt) {
     p.vx *= k; p.vy *= k;
     p.x += p.vx * dt; p.y += p.vy * dt;
   }
+  if (fx.sling) { fx.sling.t += dt; if (fx.sling.t > 0.4) fx.sling = null; }
   for (const [key, b] of fx.bumps) { b.t += dt; if (b.t > 0.7) fx.bumps.delete(key); }
   for (const [key, s] of fx.shivers) { s.t += dt; if (s.t > 0.45) fx.shivers.delete(key); }
 }
@@ -200,6 +207,66 @@ export function trackBalls(fx, world, dt) {
 
 export const TRAIL = { life: TRAIL_LIFE };
 
+// ---------------------------------------------------------------------------
+// The throw
+//
+// The boule in the throwing circle is a prop: the real ball does not exist
+// until applyShot() creates it at THROW_LINE. So it is free to roll in at the
+// start of a turn and to be drawn back like a sling while aiming, without the
+// simulation (or the aim preview, which starts at THROW_LINE) knowing.
+// ---------------------------------------------------------------------------
+
+const ROLL_IN = 0.5;      // seconds for the next boule to arrive
+const MAX_PULL = 72;      // how far back the boule draws at full power, in pitch units
+
+/** Where the drawn-back boule sits relative to the throwing circle. */
+export function pullOffset(angle, power) {
+  const d = MAX_PULL * Math.pow(Math.max(0, Math.min(1, power)), 0.8);
+  return { x: -Math.cos(angle) * d, y: -Math.sin(angle) * d };
+}
+
+/**
+ * Advance the waiting boule. A new turn rolls a fresh one in along the throw
+ * line from its owner's side of the pitch -- player one from the left, player
+ * two from the right, matching the HUD. `hurry` finishes the roll at once
+ * (the player has already started aiming, or prefers reduced motion).
+ */
+export function updateReady(fx, match, dt, hurry = false) {
+  const rd = fx.ready;
+  if (match.phase !== 'aiming') return;
+
+  const key = `${match.levelIndex}:${match.endIndex}:${match.seq}:${match.current}`;
+  if (key !== rd.key) {
+    rd.key = key;
+    rd.owner = match.current;
+    rd.from = match.current === 2 ? PITCH.W + BALL.r * 1.5 : -BALL.r * 1.5;
+    rd.x = rd.from;
+    rd.t = 0;
+    rd.R = randomOrientation();
+  }
+  if (rd.t >= 1) return;
+
+  rd.t = hurry ? 1 : Math.min(1, rd.t + dt / ROLL_IN);
+  const k = 1 - Math.pow(1 - rd.t, 3);
+  const x = rd.from + (THROW_LINE.x - rd.from) * k;
+  const dx = x - rd.x;
+  if (dx !== 0) rd.R = rotate(rd.R, 0, Math.sign(dx), Math.abs(dx) / BALL.r);
+  rd.x = x;
+}
+
+/** The boule has just been thrown: let the bands snap back from where it was. */
+export function releaseSling(fx, angle, power) {
+  const o = pullOffset(angle, power);
+  fx.sling = { t: 0, x: o.x, y: o.y };
+}
+
+/** The recoiling bands' apex, relative to the throwing circle, or null. */
+export function slingRecoil(fx) {
+  if (!fx.sling) return null;
+  const k = Math.exp(-16 * fx.sling.t) * Math.cos(38 * fx.sling.t);
+  return { x: fx.sling.x * k, y: fx.sling.y * k, alpha: Math.max(0, 1 - fx.sling.t / 0.4) };
+}
+
 /**
  * Track who holds the point. The ring eases toward the leading boule rather
  * than snapping, and flashes when the lead changes hands. Returns the owner
@@ -225,7 +292,9 @@ export function updateLead(fx, match, dt, quiet = false) {
     const fresh = L.owner === 0;
     L.owner = now.owner;
     if (fresh) L.r = now.dist;           // first boule of the end: no sweep-in from zero
-    if (!quiet && L.cooldown === 0) {
+    // Only a change of hands flashes. The first boule of an end takes the
+    // point by default, from the far end of the pitch -- not an event.
+    if (!quiet && !fresh && L.cooldown === 0) {
       L.flash = 1;
       L.cooldown = 0.35;                  // boules passing mid-roll must not strobe
       taken = now.owner;

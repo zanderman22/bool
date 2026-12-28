@@ -9,7 +9,7 @@
 import { createMatch, applyShot, updateMatch, nextEnd, startEnd } from './game/match.js';
 import { RULES } from './game/config.js';
 import { createRenderer } from './render/renderer.js';
-import { createEffects, pushEvents, updateEffects, updateLead, trackBalls } from './render/effects.js';
+import { createEffects, pushEvents, updateEffects, updateLead, trackBalls, updateReady, releaseSling } from './render/effects.js';
 import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } from './render/reveal.js';
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
@@ -61,6 +61,7 @@ const aim = createAim(canvas, renderer, {
   onShoot: (shot) => {
     if (!canShoot()) return;
     sound.thrown(shot.power);
+    releaseSling(fx, shot.angle, shot.power);
     if (online) {
       online.onLocalShot(shot);
       vibrate(12);
@@ -111,6 +112,7 @@ function frame(now) {
     pushEvents(fx, match.world.events, match.world);   // drains the events sound just read
     updateEffects(fx, dt);
     trackBalls(fx, match.world, dt);
+    updateReady(fx, match, dt, aim.aim.active || reducedMotion());
     const taken = updateLead(fx, match, dt, !!reveal);
     if (taken) sound.leadTaken(taken);
     renderer.draw(match, aim.aim, fx, reveal);
