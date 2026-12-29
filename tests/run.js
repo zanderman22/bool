@@ -49,6 +49,12 @@ test('level ids are unique', () => {
   eq(new Set(ids).size, ids.length, 'duplicate level id');
 });
 
+test('campaign order is append-only, so old replays keep their levels', () => {
+  eq(LEVELS.slice(0, 10).map((l) => l.id).join(' '),
+    'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway',
+    'the first ten levels moved');
+});
+
 test('no jack starts inside a moat', () => {
   for (const lv of LEVELS) {
     for (const o of lv.obstacles) {
@@ -344,6 +350,18 @@ test('the winner of an end throws first in the next one', () => {
   eq(m.starter, 2, 'the end winner should start the next end');
 });
 
+test('the scoring ring is reachable on every level', () => {
+  for (const lv of LEVELS) {
+    const w = createWorld(lv);
+    addBall(w, { x: lv.jack.x, y: lv.jack.y, owner: 0 });
+    let ok = false;
+    for (let a = -2.3; a <= -0.8 && !ok; a += 0.03) {
+      for (let p = 0.35; p <= 1.0 && !ok; p += 0.03) ok = evaluateShot(w, 1, a, p) <= SOLO.radius;
+    }
+    assert(ok, `${lv.id}: no throw finishes in the ring`);
+  }
+});
+
 test('every level can be completed by some shot', () => {
   // Sanity check that no level is a dead end: for each, find at least one
   // power/angle that leaves a ball alive on the pitch.
@@ -455,6 +473,28 @@ test('a replay link round-trips the shot log bit for bit', () => {
   const again = replay(d.log, { levelIndex: d.levelIndex, starter: d.starter });
   eq(again.scores[1], m.scores[1], 'replayed score, player 1');
   eq(again.scores[2], m.scores[2], 'replayed score, player 2');
+});
+
+test('a version 1 replay link loops after ten levels, as it did when made', () => {
+  // A match long enough to loop, starting on the last of the original ten.
+  const m = createMatch({ mode: 'local', levelIndex: 9, levelCount: 10 });
+  while (m.endIndex < 2) {
+    applyShot(m, { player: m.current, angle: -Math.PI / 2 + 0.05 * (m.seq % 3), power: 0.5 });
+    let guard = 0;
+    while (m.phase === 'simulating' && guard++ < 4000) updateMatch(m, 0.25);
+    if (m.phase === 'endover') nextEnd(m);
+  }
+  eq(m.level.id, 'the-strand', 'looped back to the start');
+
+  // Rebuild the version 1 form: no campaign-length byte.
+  const v2 = Uint8Array.from(atob(encodeReplay(m).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const v1 = [1, v2[1], v2[2], ...v2.slice(4)];
+  const d = decodeReplay(btoa(String.fromCharCode(...v1)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+  eq(d.levelIndex, 9, 'starting level');
+  eq(d.levelCount, 10, 'campaign length');
+  const again = replay(d.log, d);
+  eq(again.level.id, m.level.id, 'same level');
+  eq(`${again.scores[1]}-${again.scores[2]}`, `${m.scores[1]}-${m.scores[2]}`, 'same score');
 });
 
 test('a malformed replay link is rejected, not half-read', () => {

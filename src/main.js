@@ -20,7 +20,6 @@ import { createReveal, updateReveal, skipReveal, revealDone, revealedPoints } fr
 import { createAim } from './input/aim.js';
 import { updateHud, showBanner } from './ui/hud.js';
 import { showScreen, inMenu } from './ui/screens.js';
-import { levelAt } from './levels/levels.js';
 import { getActiveRoomCode } from './net/session.js';
 import { createSound } from './audio/sound.js';
 
@@ -425,7 +424,7 @@ let watch = null;
 
 function startWatch(data, names) {
   reveal = null;
-  match = createMatch({ mode: 'local', names, levelIndex: data.levelIndex, starter: data.starter });
+  match = createMatch({ mode: 'local', names, levelIndex: data.levelIndex, levelCount: data.levelCount, starter: data.starter });
   watch = { log: data.log, i: 0, wait: 1.6, throwing: null, next: 0 };
   showScreen(null);
   layout();
@@ -494,7 +493,7 @@ let matchPointTimer = 0;
 function announceEnd() {
   startIntro(fx);
   jackBeat.left = 0;
-  showBanner(levelAt(match.levelIndex).name, { intro: !fx.calm });
+  showBanner(match.level.name, { intro: !fx.calm });
   clearTimeout(matchPointTimer);
   if (match.mode === 'solo') return;
 

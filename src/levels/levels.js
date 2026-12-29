@@ -181,12 +181,180 @@ const CATALOGUE = [
       spinner({ x: 0.5, y: 0.50, length: 0.20, thick: 0.02, rps: 0.3 }),
     ],
   },
+
+  // --- second set -------------------------------------------------------
+  //
+  // The first set mostly asks one question: thread a mirrored gap to a jack at
+  // the far end. These vary the question instead: jacks close in, off-axis or
+  // round a corner, and layouts that lean.
+  {
+    id: 'the-cradle',
+    name: 'The Cradle',
+    par: 3,
+    // Three walls cup the jack and the back one forgives an overhit throw,
+    // so this is about stacking all three boules, not finding the way in.
+    jack: jack({ x: 0.5, y: 0.27 }),
+    obstacles: [
+      wall({ x: 0.24, y: 0.15, w: 0.52, h: 0.028 }),
+      wall({ x: 0.24, y: 0.15, w: 0.045, h: 0.17 }),
+      wall({ x: 0.715, y: 0.15, w: 0.045, h: 0.17 }),
+      bumper({ x: 0.12, y: 0.47, r: 0.05 }),
+      bumper({ x: 0.88, y: 0.47, r: 0.05 }),
+      moat({ x: 0.00, y: 0.62, w: 0.17, h: 0.10 }),
+      moat({ x: 0.83, y: 0.62, w: 0.17, h: 0.10 }),
+    ],
+  },
+  {
+    id: 'the-brink',
+    name: 'The Brink',
+    par: 2,
+    // A half-length throw with water right across the pitch behind the jack:
+    // a pure test of weight. Too firm is gone, and a hard hit on the jack can
+    // take it over the edge and void the end.
+    jack: jack({ x: 0.5, y: 0.42 }),
+    obstacles: [
+      moat({ x: 0.00, y: 0.16, w: 1.00, h: 0.13 }),
+      wall({ x: 0.00, y: 0.56, w: 0.20, h: 0.025 }),
+      wall({ x: 0.80, y: 0.56, w: 0.20, h: 0.025 }),
+      bumper({ x: 0.30, y: 0.70, r: 0.04 }),
+    ],
+  },
+  {
+    id: 'the-orchard',
+    name: 'The Orchard',
+    par: 2,
+    // Many small bumpers rather than a few large ones. Nothing here sinks a
+    // boule, but every row is another chance to be sent somewhere else.
+    jack: jack({ x: 0.5, y: 0.30 }),
+    obstacles: [
+      bumper({ x: 0.40, y: 0.17, r: 0.026 }),
+      bumper({ x: 0.60, y: 0.17, r: 0.026 }),
+      bumper({ x: 0.20, y: 0.20, r: 0.026 }),
+      bumper({ x: 0.80, y: 0.20, r: 0.026 }),
+      bumper({ x: 0.30, y: 0.34, r: 0.026 }),
+      bumper({ x: 0.70, y: 0.34, r: 0.026 }),
+      bumper({ x: 0.18, y: 0.48, r: 0.026 }),
+      bumper({ x: 0.40, y: 0.48, r: 0.026 }),
+      bumper({ x: 0.62, y: 0.48, r: 0.026 }),
+      bumper({ x: 0.82, y: 0.48, r: 0.026 }),
+      bumper({ x: 0.30, y: 0.62, r: 0.026 }),
+      bumper({ x: 0.72, y: 0.62, r: 0.026 }),
+    ],
+  },
+  {
+    id: 'the-clock',
+    name: 'The Clock',
+    par: 2,
+    // One long hand, hung left of centre so the right-hand side always has a
+    // line past it. Its reach means a boule left short can be swept away by
+    // a later throw.
+    jack: jack({ x: 0.5, y: 0.17 }),
+    obstacles: [
+      spinner({ x: 0.36, y: 0.46, length: 0.42, thick: 0.028, angle: Math.PI / 4, rps: 0.27 }),
+      moat({ x: 0.00, y: 0.70, w: 0.16, h: 0.10 }),
+      moat({ x: 0.88, y: 0.30, w: 0.12, h: 0.36 }),
+    ],
+  },
+  {
+    id: 'the-ford',
+    name: 'The Ford',
+    par: 2,
+    // A river with two crossings, both worth taking. The right one is direct;
+    // the left one is a bank shot, off the board or the bumper beyond it.
+    jack: jack({ x: 0.62, y: 0.20 }),
+    obstacles: [
+      moat({ x: 0.00, y: 0.46, w: 0.16, h: 0.10 }),
+      moat({ x: 0.40, y: 0.46, w: 0.13, h: 0.10 }),
+      moat({ x: 0.74, y: 0.46, w: 0.26, h: 0.10 }),
+      bumper({ x: 0.14, y: 0.24, r: 0.06 }),
+    ],
+  },
+  {
+    id: 'the-slalom',
+    name: 'The Slalom',
+    par: 2,
+    // Three staggered gates whose gaps line up only on a lean.
+    jack: jack({ x: 0.72, y: 0.12 }),
+    obstacles: [
+      wall({ x: 0.00, y: 0.66, w: 0.42, h: 0.025 }),
+      wall({ x: 0.67, y: 0.47, w: 0.33, h: 0.025 }),
+      wall({ x: 0.00, y: 0.28, w: 0.54, h: 0.025 }),
+      moat({ x: 0.84, y: 0.54, w: 0.16, h: 0.10 }),
+      moat({ x: 0.00, y: 0.35, w: 0.20, h: 0.10 }),
+    ],
+  },
+  {
+    id: 'the-drawbridge',
+    name: 'The Drawbridge',
+    par: 2,
+    // A courtyard with water on three sides and one way in. The blade guards
+    // the gate from the left rather than from its middle, so the gate is
+    // never fully shut.
+    jack: jack({ x: 0.5, y: 0.20 }),
+    obstacles: [
+      moat({ x: 0.10, y: 0.35, w: 0.27, h: 0.09 }),
+      moat({ x: 0.64, y: 0.35, w: 0.26, h: 0.09 }),
+      moat({ x: 0.10, y: 0.06, w: 0.10, h: 0.29 }),
+      moat({ x: 0.80, y: 0.06, w: 0.10, h: 0.29 }),
+      wall({ x: 0.30, y: 0.06, w: 0.40, h: 0.025 }),
+      spinner({ x: 0.40, y: 0.50, length: 0.20, thick: 0.024, rps: 0.30 }),
+    ],
+  },
+  {
+    id: 'the-dogleg',
+    name: 'The Dogleg',
+    par: 1,
+    // The jack is round the corner behind a long wall. Go up the open right
+    // side and bring it back off the right-hand board.
+    jack: jack({ x: 0.24, y: 0.17 }),
+    obstacles: [
+      wall({ x: 0.00, y: 0.36, w: 0.50, h: 0.03 }),
+      wall({ x: 0.66, y: 0.00, w: 0.03, h: 0.13 }),
+      moat({ x: 0.00, y: 0.50, w: 0.24, h: 0.12 }),
+      bumper({ x: 0.88, y: 0.42, r: 0.05 }),
+    ],
+  },
+  {
+    id: 'the-side-door',
+    name: 'The Side Door',
+    par: 1,
+    // The jack is close, but walled off from the front. Drop in over the side
+    // wall, or send one back across the pitch off the bumper.
+    jack: jack({ x: 0.15, y: 0.48 }),
+    obstacles: [
+      wall({ x: 0.00, y: 0.60, w: 0.30, h: 0.025 }),
+      wall({ x: 0.275, y: 0.53, w: 0.025, h: 0.09 }),
+      bumper({ x: 0.70, y: 0.34, r: 0.06 }),
+      moat({ x: 0.30, y: 0.12, w: 0.40, h: 0.08 }),
+      moat({ x: 0.88, y: 0.62, w: 0.12, h: 0.14 }),
+    ],
+  },
+  {
+    id: 'the-staircase',
+    name: 'The Staircase',
+    par: 1,
+    // Four steps climb across the direct line. Slip between two of them and
+    // come back off the right-hand board, or go over the top by way of the
+    // bumper.
+    jack: jack({ x: 0.80, y: 0.20 }),
+    obstacles: [
+      wall({ x: 0.88, y: 0.62, w: 0.12, h: 0.04 }),
+      wall({ x: 0.76, y: 0.52, w: 0.09, h: 0.04 }),
+      wall({ x: 0.64, y: 0.42, w: 0.09, h: 0.04 }),
+      wall({ x: 0.52, y: 0.32, w: 0.09, h: 0.04 }),
+      moat({ x: 0.00, y: 0.30, w: 0.16, h: 0.40 }),
+      bumper({ x: 0.22, y: 0.13, r: 0.065 }),
+    ],
+  },
 ];
 
 // Campaign order, kept separate from the catalogue so a level's difficulty
 // placement is a data decision rather than a question of where it happens to
 // sit in the file. Ordering here follows the measured success-basin sizes
-// reported by `npm run tune`, easiest first.
+// reported by `npm run tune`, easiest first within each set.
+//
+// Add new levels at the END. Replay links and online matches refer to levels by
+// position, so inserting or reordering would play old matches on the wrong pitch.
 const CAMPAIGN = [
   'the-vault',
   'the-strand',
@@ -198,6 +366,17 @@ const CAMPAIGN = [
   'the-island',
   'the-needle',
   'the-causeway',
+  // second set
+  'the-cradle',
+  'the-brink',
+  'the-orchard',
+  'the-clock',
+  'the-ford',
+  'the-slalom',
+  'the-drawbridge',
+  'the-staircase',
+  'the-dogleg',
+  'the-side-door',
 ];
 
 export const LEVELS = CAMPAIGN.map((id) => {
@@ -208,4 +387,9 @@ export const LEVELS = CAMPAIGN.map((id) => {
 
 export { CATALOGUE };
 
-export const levelAt = (i) => LEVELS[((i % LEVELS.length) + LEVELS.length) % LEVELS.length];
+/**
+ * The level at a campaign position, looping past the end. `count` is how many
+ * levels the campaign had when the match was played, so an old replay loops
+ * where it did at the time.
+ */
+export const levelAt = (i, count = LEVELS.length) => LEVELS[((i % count) + count) % count];
