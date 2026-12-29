@@ -15,7 +15,7 @@
 import { RULES, SHOT, THROW_LINE } from './config.js';
 import { cloneWorld, addBall, stepWorld, isSettled, findJack } from './world.js';
 import { createMatch, applyShot } from './match.js';
-import { LEVELS } from '../levels/levels.js';
+import { isCampaign } from '../levels/levels.js';
 
 const settle = (world, cap = 20000) => { let n = 0; while (!isSettled(world) && n++ < cap) stepWorld(world); };
 
@@ -38,7 +38,7 @@ export function rewindToLastShot(match) {
   if (!shots.length) return null;
   const m = createMatch({
     mode: match.mode, names: match.names,
-    levelIndex: match.levelIndex, levelCount: match.levelCount, starter: shots[0].player,
+    levelIndex: match.levelIndex, campaign: match.campaign, starter: shots[0].player,
   });
   for (const s of shots.slice(0, -1)) {
     m.current = s.player;
@@ -55,11 +55,8 @@ export function rewindToLastShot(match) {
 
 // --- a match in a link ---------------------------------------------------------
 
-// Version 2 added the campaign length to the header. Version 1 links were all
-// made when the campaign had ten levels, and still play.
-const VERSION = 2;
-const HEAD = 4;
-const V1_HEAD = 3, V1_LEVELS = 10;
+// The first byte is the campaign the match was played on, so a link made before
+// a reorder still finds its levels.
 const MAX_SHOTS = 600;
 
 /**
@@ -70,15 +67,14 @@ const MAX_SHOTS = 600;
 export function encodeReplay(match) {
   const log = match.log;
   if (!log.length) return '';
-  const buf = new ArrayBuffer(HEAD + log.length * 17);
+  const buf = new ArrayBuffer(3 + log.length * 17);
   const v = new DataView(buf);
-  v.setUint8(0, VERSION);
+  v.setUint8(0, match.campaign);
   // The level the match started on: levels advance one per completed end.
   v.setUint8(1, (((match.levelIndex - match.endIndex) % 256) + 256) % 256);
   v.setUint8(2, log[0].player);
-  v.setUint8(3, match.levelCount);
   log.forEach((s, i) => {
-    const at = HEAD + i * 17;
+    const at = 3 + i * 17;
     v.setUint8(at, s.player);
     v.setFloat64(at + 1, s.angle);
     v.setFloat64(at + 9, s.power);
@@ -91,33 +87,30 @@ export function encodeReplay(match) {
 /**
  * Unpack a replay string. It arrives from a URL, so nothing about it is
  * trusted: anything malformed returns null rather than a half-valid replay.
- * Returns { levelIndex, levelCount, starter, log }.
+ * Returns { levelIndex, campaign, starter, log }.
  */
 export function decodeReplay(text) {
   try {
     if (typeof text !== 'string' || text.length > MAX_SHOTS * 24) return null;
     const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    if (bytes.length < 3 + 17 || (bytes.length - 3) % 17 !== 0) return null;
     const v = new DataView(bytes.buffer);
-    const version = bytes.length ? v.getUint8(0) : 0;
-    if (version !== 1 && version !== VERSION) return null;
-    const head = version === 1 ? V1_HEAD : HEAD;
-    if (bytes.length < head + 17 || (bytes.length - head) % 17 !== 0) return null;
-    const levelCount = version === 1 ? V1_LEVELS : v.getUint8(3);
-    if (levelCount < 1 || levelCount > LEVELS.length) return null;
+    const campaign = v.getUint8(0);
+    if (!isCampaign(campaign)) return null;
     const starter = v.getUint8(2);
     if (starter !== 1 && starter !== 2) return null;
-    const count = (bytes.length - head) / 17;
+    const count = (bytes.length - 3) / 17;
     if (count > MAX_SHOTS) return null;
     const log = [];
     for (let i = 0; i < count; i++) {
-      const at = head + i * 17;
+      const at = 3 + i * 17;
       const player = v.getUint8(at), angle = v.getFloat64(at + 1), power = v.getFloat64(at + 9);
       if (player !== 1 && player !== 2) return null;
       if (!Number.isFinite(angle) || !Number.isFinite(power) || power < 0 || power > 1) return null;
       log.push({ seq: i, player, angle, power });
     }
-    return { levelIndex: v.getUint8(1), levelCount, starter, log };
+    return { levelIndex: v.getUint8(1), campaign, starter, log };
   } catch {
     return null;
   }

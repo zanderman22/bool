@@ -12,7 +12,7 @@
 import { RULES, SHOT, THROW_LINE, PHYSICS } from './config.js';
 import { createWorld, addBall, stepWorld, isSettled, liveBalls, findJack } from './world.js';
 import { scoreEnd, scoreSolo } from './scoring.js';
-import { LEVELS, levelAt } from '../levels/levels.js';
+import { CURRENT, levelAt } from '../levels/levels.js';
 
 export const OTHER = (p) => (p === 1 ? 2 : 1);
 
@@ -20,7 +20,7 @@ export function createMatch({
   mode = 'solo',          // 'solo' | 'local'
   names = { 1: 'You', 2: 'Opponent' },
   levelIndex = 0,
-  levelCount = LEVELS.length, // campaign length; differs only for old replays
+  campaign = CURRENT,     // which level order; differs only for old replays
   starter = 1,
   seed = 1,
 } = {}) {
@@ -28,7 +28,7 @@ export function createMatch({
     mode, names, seed,
     scores: { 1: 0, 2: 0 },
     levelIndex,
-    levelCount,
+    campaign,
     endIndex: 0,
     starter,
     shotsLeft: { 1: RULES.shotsPerPlayer, 2: RULES.shotsPerPlayer },
@@ -46,7 +46,7 @@ export function createMatch({
 }
 
 export function startEnd(match) {
-  const level = levelAt(match.levelIndex, match.levelCount);
+  const level = levelAt(match.levelIndex, match.campaign);
   match.level = level;
   match.world = createWorld(level);
   addBall(match.world, { x: level.jack.x, y: level.jack.y, owner: 0 });
@@ -225,8 +225,8 @@ export function nextEnd(match) {
  * first end's conclusion. Stops early only if the log itself runs out or
  * the match is actually won.
  */
-export function replay(log, { levelIndex = 0, levelCount, mode = 'local', starter = 1, names } = {}) {
-  const match = createMatch({ mode, names, levelIndex, levelCount, starter });
+export function replay(log, { levelIndex = 0, campaign, mode = 'local', starter = 1, names } = {}) {
+  const match = createMatch({ mode, names, levelIndex, campaign, starter });
   for (const shot of log) {
     match.current = shot.player;
     match.phase = 'aiming';

@@ -46,11 +46,12 @@ function fingerprintMatch(match) {
 }
 
 const levelCount = 8;
+const campaign = 1; // the order the recorded fingerprint was taken on
 const results = [];
 for (let levelIndex = 0; levelIndex < levelCount; levelIndex++) {
-  const level = levelAt(levelIndex);
+  const level = levelAt(levelIndex, campaign);
   const log = buildLog(levelIndex, 6, 1000 + levelIndex);
-  const match = replay(log, { levelIndex, mode: 'local', starter: 1 });
+  const match = replay(log, { levelIndex, campaign, mode: 'local', starter: 1 });
   results.push({ levelId: level.id, fingerprint: fingerprintMatch(match) });
 }
 

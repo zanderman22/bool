@@ -49,10 +49,10 @@ test('level ids are unique', () => {
   eq(new Set(ids).size, ids.length, 'duplicate level id');
 });
 
-test('campaign order is append-only, so old replays keep their levels', () => {
-  eq(LEVELS.slice(0, 10).map((l) => l.id).join(' '),
-    'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway',
-    'the first ten levels moved');
+test('campaign 1 is frozen, so replay links made on it keep their levels', () => {
+  eq(Array.from({ length: 11 }, (_, i) => levelAt(i, 1).id).join(' '),
+    'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway the-vault',
+    'a shipped campaign order changed');
 });
 
 test('no jack starts inside a moat', () => {
@@ -165,7 +165,7 @@ test('simulation is independent of how time is chopped up', () => {
 });
 
 test('no NaN or infinity after a long violent simulation', () => {
-  const w = createWorld(levelAt(5)); // Pinball: maximum bumper chaos
+  const w = createWorld(LEVELS.find((l) => l.id === 'the-pinball')); // maximum bumper chaos
   addBall(w, { x: 500, y: 300, owner: 0 });
   for (let i = 0; i < 12; i++) {
     addBall(w, {
@@ -475,23 +475,18 @@ test('a replay link round-trips the shot log bit for bit', () => {
   eq(again.scores[2], m.scores[2], 'replayed score, player 2');
 });
 
-test('a version 1 replay link loops after ten levels, as it did when made', () => {
-  // A match long enough to loop, starting on the last of the original ten.
-  const m = createMatch({ mode: 'local', levelIndex: 9, levelCount: 10 });
+test('a replay link from campaign 1 plays on its own levels, loop included', () => {
+  const m = createMatch({ mode: 'local', levelIndex: 9, campaign: 1 });
   while (m.endIndex < 2) {
     applyShot(m, { player: m.current, angle: -Math.PI / 2 + 0.05 * (m.seq % 3), power: 0.5 });
     let guard = 0;
     while (m.phase === 'simulating' && guard++ < 4000) updateMatch(m, 0.25);
     if (m.phase === 'endover') nextEnd(m);
   }
-  eq(m.level.id, 'the-strand', 'looped back to the start');
-
-  // Rebuild the version 1 form: no campaign-length byte.
-  const v2 = Uint8Array.from(atob(encodeReplay(m).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-  const v1 = [1, v2[1], v2[2], ...v2.slice(4)];
-  const d = decodeReplay(btoa(String.fromCharCode(...v1)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+  eq(m.level.id, 'the-strand', 'looped back to the start of campaign 1');
+  const d = decodeReplay(encodeReplay(m));
+  eq(d.campaign, 1, 'campaign');
   eq(d.levelIndex, 9, 'starting level');
-  eq(d.levelCount, 10, 'campaign length');
   const again = replay(d.log, d);
   eq(again.level.id, m.level.id, 'same level');
   eq(`${again.scores[1]}-${again.scores[2]}`, `${m.scores[1]}-${m.scores[2]}`, 'same score');

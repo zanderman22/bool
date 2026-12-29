@@ -424,7 +424,7 @@ let watch = null;
 
 function startWatch(data, names) {
   reveal = null;
-  match = createMatch({ mode: 'local', names, levelIndex: data.levelIndex, levelCount: data.levelCount, starter: data.starter });
+  match = createMatch({ mode: 'local', names, levelIndex: data.levelIndex, campaign: data.campaign, starter: data.starter });
   watch = { log: data.log, i: 0, wait: 1.6, throwing: null, next: 0 };
   showScreen(null);
   layout();

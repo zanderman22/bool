@@ -348,48 +348,68 @@ const CATALOGUE = [
   },
 ];
 
-// Campaign order, kept separate from the catalogue so a level's difficulty
-// placement is a data decision rather than a question of where it happens to
-// sit in the file. Ordering here follows the measured success-basin sizes
-// reported by `npm run tune`, easiest first within each set.
+// Campaign orders, kept separate from the catalogue so a level's placement is a
+// data decision rather than a question of where it sits in the file.
 //
-// Add new levels at the END. Replay links and online matches refer to levels by
-// position, so inserting or reordering would play old matches on the wrong pitch.
-const CAMPAIGN = [
-  'the-vault',
-  'the-strand',
-  'the-gate',
-  'the-bank',
-  'the-mill',
-  'the-shelf',
-  'the-pinball',
-  'the-island',
-  'the-needle',
-  'the-causeway',
-  // second set
-  'the-cradle',
-  'the-brink',
-  'the-orchard',
-  'the-clock',
-  'the-ford',
-  'the-slalom',
-  'the-drawbridge',
-  'the-staircase',
-  'the-dogleg',
-  'the-side-door',
-];
+// A replay link stores only a campaign number and a position, so an order that
+// has shipped must never be edited. To add or reorder levels, add a new
+// campaign and make it CURRENT; old links keep playing on the order they used.
+const CAMPAIGNS = {
+  1: [
+    'the-vault',
+    'the-strand',
+    'the-gate',
+    'the-bank',
+    'the-mill',
+    'the-shelf',
+    'the-pinball',
+    'the-island',
+    'the-needle',
+    'the-causeway',
+  ],
+  // The second set opens the game, easiest first by `npm run tune`, with the
+  // original ten after it.
+  2: [
+    'the-cradle',
+    'the-brink',
+    'the-orchard',
+    'the-clock',
+    'the-ford',
+    'the-slalom',
+    'the-drawbridge',
+    'the-staircase',
+    'the-dogleg',
+    'the-side-door',
+    'the-vault',
+    'the-strand',
+    'the-gate',
+    'the-bank',
+    'the-mill',
+    'the-shelf',
+    'the-pinball',
+    'the-island',
+    'the-needle',
+    'the-causeway',
+  ],
+};
 
-export const LEVELS = CAMPAIGN.map((id) => {
+export const CURRENT = 2;
+
+const compiled = Object.fromEntries(Object.entries(CAMPAIGNS).map(([n, ids]) => [n, ids.map((id) => {
   const lv = CATALOGUE.find((l) => l.id === id);
-  if (!lv) throw new Error(`campaign references unknown level "${id}"`);
+  if (!lv) throw new Error(`campaign ${n} references unknown level "${id}"`);
   return lv;
-});
+})]));
+
+/** The levels new matches are played on, in order. */
+export const LEVELS = compiled[CURRENT];
 
 export { CATALOGUE };
 
-/**
- * The level at a campaign position, looping past the end. `count` is how many
- * levels the campaign had when the match was played, so an old replay loops
- * where it did at the time.
- */
-export const levelAt = (i, count = LEVELS.length) => LEVELS[((i % count) + count) % count];
+export const isCampaign = (n) => Object.hasOwn(compiled, n);
+
+/** The level at a position in a campaign, looping past the end. */
+export const levelAt = (i, campaign = CURRENT) => {
+  const levels = compiled[campaign];
+  return levels[((i % levels.length) + levels.length) % levels.length];
+};
