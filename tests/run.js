@@ -8,7 +8,7 @@
 
 import { PITCH, PHYSICS, RULES, SHOT, THROW_LINE, BALL, SOLO } from '../src/game/config.js';
 import { createWorld, addBall, stepWorld, isSettled, findJack } from '../src/game/world.js';
-import { validateLevel } from '../src/levels/schema.js';
+import { validateLevel, rail, sling, flipper, target } from '../src/levels/schema.js';
 import { LEVELS, levelAt } from '../src/levels/levels.js';
 import { scoreEnd, scoreSolo } from '../src/game/scoring.js';
 import { createMatch, applyShot, replay, nextThrower, updateMatch, nextEnd } from '../src/game/match.js';
@@ -52,6 +52,13 @@ test('level ids are unique', () => {
 test('campaign 1 is frozen, so replay links made on it keep their levels', () => {
   eq(Array.from({ length: 11 }, (_, i) => levelAt(i, 1).id).join(' '),
     'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway the-vault',
+    'a shipped campaign order changed');
+});
+
+test('campaign 2 is frozen too', () => {
+  eq(Array.from({ length: 21 }, (_, i) => levelAt(i, 2).id).join(' '),
+    'the-cradle the-brink the-orchard the-clock the-ford the-slalom the-drawbridge the-staircase the-dogleg the-side-door ' +
+    'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway the-cradle',
     'a shipped campaign order changed');
 });
 
@@ -215,6 +222,68 @@ test('a full-power shot cannot tunnel through a spinner blade', () => {
   // blade tips legitimately.
   for (let i = 0; i < 40 && !isSettled(w); i++) stepWorld(w);
   assert(b.y > 780, `ball tunnelled through the blade (y=${b.y})`);
+});
+
+// --- pinball parts ---
+
+/** One boule fired straight up from (500,1400) at a set of obstacles. */
+function fireAt(obstacles, { x = 500, v = 1500, vx = 0 } = {}) {
+  const w = createWorld({ id: 'pin', obstacles });
+  return { w, b: addBall(w, { x, y: 1400, vx, vy: -v, owner: 1 }) };
+}
+
+test('a full-power shot cannot tunnel through a rail, flipper or target', () => {
+  const parts = {
+    rail: rail({ x1: 0, y1: 0.45, x2: 1, y2: 0.55, thick: 0.006 }),
+    flipper: flipper({ x: 0.3, y: 0.5, length: 0.4, thick: 0.01, rest: 0, up: -0.2 }),
+    target: target({ x: 0.3, y: 0.5, w: 0.4, h: 0.005 }),
+  };
+  for (const [name, o] of Object.entries(parts)) {
+    const { w, b } = fireAt([o], { v: SHOT.maxLaunchSpeed });
+    settle(w);
+    if (name === 'target') assert(w.obstacles[0].down, 'target was struck');
+    assert(b.y > 700, `${name}: boule ended beyond it at y=${b.y.toFixed(0)}`);
+  }
+});
+
+test('a slingshot kicks from its face and not from its back', () => {
+  // Face along the bottom, back corner above: the throw meets the face.
+  const face = sling({ x1: 0.3, y1: 0.5, x2: 0.7, y2: 0.5, x3: 0.5, y3: 0.4 });
+  const back = sling({ x1: 0.3, y1: 0.4, x2: 0.7, y2: 0.4, x3: 0.5, y3: 0.5 });
+  const speedOff = (o, x) => {
+    const { w, b } = fireAt([o], { x, v: 900 });
+    let n = 0;
+    while (b.vy < 0 && n++ < 400) stepWorld(w);
+    return { v: Math.hypot(b.vx, b.vy), kicked: w.events.some((e) => e.kind === 'sling') };
+  };
+  const f = speedOff(face, 500), k = speedOff(back, 440);
+  assert(f.kicked && f.v >= PHYSICS.bumperMinKick - 5, 'the face kicks');
+  assert(!k.kicked, 'the back does not');
+});
+
+test('a flipper keeps its beat and never drifts', () => {
+  const o = flipper({ x: 0.2, y: 0.5, length: 0.2, rest: 0.5, up: -0.45, period: 1.4 });
+  const w = createWorld({ id: 'pin', obstacles: [o] });
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 120 * 60; i++) {
+    stepWorld(w);
+    lo = Math.min(lo, w.obstacles[0].angle); hi = Math.max(hi, w.obstacles[0].angle);
+  }
+  assert(lo >= -0.4501 && lo < -0.4, `reaches up (${lo})`);
+  assert(hi <= 0.5001 && hi > 0.45, `returns to rest (${hi})`);
+});
+
+test('a drop target stays down for the end and is back up for the next', () => {
+  const at = LEVELS.findIndex((l) => l.id === 'the-targets');
+  const m = createMatch({ mode: 'local', levelIndex: at });
+  const down = () => m.world.obstacles.filter((o) => o.down).length;
+  applyShot(m, { player: 1, angle: -Math.PI / 2, power: 0.8 });
+  let g = 0;
+  while (m.phase === 'simulating' && g++ < 4000) updateMatch(m, 0.25);
+  eq(down(), 1, 'one target fell');
+  evaluateShot(m.world, 2, -Math.PI / 2 - 0.15, 0.8);
+  eq(down(), 1, 'a trial throw on a copy does not drop the real ones');
+  assert(LEVELS[at].obstacles.every((o) => !o.down), 'the level itself is untouched');
 });
 
 test('balls come to rest rather than creeping forever', () => {

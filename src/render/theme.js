@@ -30,6 +30,15 @@ export const THEME = {
 
   spinner: 'rgba(255,247,234,0.92)',
 
+  rail: '#FFF1DC',
+  railEdge: 'rgba(196,132,84,0.55)',
+  sling: '#FF6FA8',
+  slingBand: '#FFF7EA',
+  flipper: '#FFF7EA',
+  flipperBand: '#FF6FA8',
+  target: '#FFD75E',
+  targetDark: '#D99A1C',
+
   throwLine: 'rgba(255,255,255,0.35)',
   soloRing: 'rgba(242,69,63,0.45)',
 };

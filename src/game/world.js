@@ -11,7 +11,7 @@
 // state anywhere in this file.
 // ---------------------------------------------------------------------------
 
-import { PHYSICS, PITCH, BALL } from './config.js';
+import { PHYSICS, PITCH, BALL, FLIP } from './config.js';
 import { clamp, len } from '../core/vec.js';
 
 let nextBallId = 1;
@@ -100,6 +100,7 @@ function substep(w, h) {
   // Spinners sweep at a constant angular velocity.
   for (const o of w.obstacles) {
     if (o.type === 'spinner') o.angle += o.omega * h;
+    else if (o.type === 'flipper') swingFlipper(o, h);
   }
 
   for (const b of w.balls) {
@@ -117,6 +118,10 @@ function substep(w, h) {
         case 'bumper':  collideBumper(w, b, o); break;
         case 'spinner': collideSpinner(w, b, o); break;
         case 'moat':    checkMoat(w, b, o); break;
+        case 'rail':    collideBar(w, b, o.x, o.y, o.x2, o.y2, o.thick / 2, 'rail'); break;
+        case 'sling':   collideSling(w, b, o); break;
+        case 'flipper': collideFlipper(w, b, o); break;
+        case 'target':  collideTarget(w, b, o); break;
       }
     }
 
@@ -286,6 +291,83 @@ function collideSpinner(w, b, o) {
   const svy = o.omega * rx;
 
   resolveStatic(w, b, nx, ny, reach - d, PHYSICS.wallBounce, svx, svy, 'spinner');
+}
+
+// --- pinball parts ---------------------------------------------------------
+
+/** Advance a flipper round its cycle: rest, snap up, hold, fall back. */
+function swingFlipper(o, h) {
+  o.t += h;
+  if (o.t >= o.period) o.t -= o.period;
+  const sweep = o.up - o.rest;
+  let s = o.t - (o.period - FLIP.up - FLIP.hold - FLIP.down); // time into the swing
+  if (s <= 0) { o.angle = o.rest; o.omega = 0; return; }
+  if (s < FLIP.up) { o.angle = o.rest + (sweep * s) / FLIP.up; o.omega = sweep / FLIP.up; return; }
+  s -= FLIP.up;
+  if (s < FLIP.hold) { o.angle = o.up; o.omega = 0; return; }
+  s -= FLIP.hold;
+  o.angle = o.up - (sweep * s) / FLIP.down;
+  o.omega = -sweep / FLIP.down;
+}
+
+/** Contact between a ball and a round-ended bar, or null. */
+function touchBar(b, x1, y1, x2, y2, rad) {
+  const ex = x2 - x1, ey = y2 - y1;
+  const k = clamp(((b.x - x1) * ex + (b.y - y1) * ey) / (ex * ex + ey * ey), 0, 1);
+  const px = x1 + ex * k, py = y1 + ey * k;
+  const dx = b.x - px, dy = b.y - py;
+  const d = len(dx, dy);
+  const reach = b.r + rad;
+  if (d >= reach) return null;
+  if (d > 1e-6) return { nx: dx / d, ny: dy / d, pen: reach - d, px, py };
+  // Dead on the line: push out square to the bar.
+  const l = len(ex, ey);
+  return { nx: ey / l, ny: -ex / l, pen: reach, px, py };
+}
+
+function collideBar(w, b, x1, y1, x2, y2, rad, kind) {
+  const c = touchBar(b, x1, y1, x2, y2, rad);
+  if (c) resolveStatic(w, b, c.nx, c.ny, c.pen, PHYSICS.wallBounce, 0, 0, kind);
+}
+
+/** The face kicks exactly as a bumper does; the other two edges are plain. */
+function collideSling(w, b, o) {
+  const rad = o.thick / 2;
+  const c = touchBar(b, o.x, o.y, o.x2, o.y2, rad);
+  // Only a ball in front of the face is kicked, not one behind the corner.
+  const fx = o.y2 - o.y, fy = o.x - o.x2;
+  const side = Math.sign(fx * (o.x3 - o.x) + fy * (o.y3 - o.y));
+  if (c && (fx * c.nx + fy * c.ny) * side < 0) {
+    resolveStatic(w, b, c.nx, c.ny, c.pen, PHYSICS.bumperBounce, 0, 0, 'rail');
+    const outward = b.vx * c.nx + b.vy * c.ny;
+    if (outward < PHYSICS.bumperMinKick) {
+      b.vx += c.nx * (PHYSICS.bumperMinKick - outward);
+      b.vy += c.ny * (PHYSICS.bumperMinKick - outward);
+      capSpeed(b);
+    }
+    w.events.push({ type: 'hit', kind: 'sling', x: c.px, y: c.py, key: `${o.x},${o.y}`, strength: 1 });
+    return;
+  }
+  collideBar(w, b, o.x2, o.y2, o.x3, o.y3, rad, 'rail');
+  collideBar(w, b, o.x3, o.y3, o.x, o.y, rad, 'rail');
+}
+
+function collideFlipper(w, b, o) {
+  const x2 = o.x + Math.cos(o.angle) * o.length, y2 = o.y + Math.sin(o.angle) * o.length;
+  const c = touchBar(b, o.x, o.y, x2, y2, o.thick / 2);
+  if (!c) return;
+  // The paddle's own speed at the contact point: v = omega x r.
+  resolveStatic(w, b, c.nx, c.ny, c.pen, PHYSICS.wallBounce,
+    -o.omega * (c.py - o.y), o.omega * (c.px - o.x), 'flipper');
+}
+
+function collideTarget(w, b, o) {
+  if (o.down) return;
+  const vx = b.vx, vy = b.vy;
+  collideWall(w, b, o);
+  if (b.vx === vx && b.vy === vy) return; // not struck
+  o.down = true;
+  w.events.push({ type: 'hit', kind: 'target', x: o.x + o.w / 2, y: o.y + o.h / 2, strength: 0.8 });
 }
 
 function checkMoat(w, b, o) {

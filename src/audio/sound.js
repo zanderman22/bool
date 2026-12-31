@@ -161,6 +161,13 @@ export function createSound() {
         // Each bumper keeps its own note, picked from where it sits.
         const i = Math.abs(Math.round(e.x * 7 + e.y * 13)) % BUMPER_NOTES.length;
         bell(BUMPER_NOTES[i], 0.34, 0.8);
+      } else if (e.kind === 'sling') {
+        knock(0.7, 1.9);
+        bell(BUMPER_NOTES[0] * 2, 0.16, 0.35);
+      } else if (e.kind === 'target') {
+        // Dropping flat: a clunk, then a small bright bell.
+        knock(0.9, 0.8);
+        bell(BUMPER_NOTES[BUMPER_NOTES.length - 1], 0.3, 0.7, 0.04);
       } else knock(e.strength, e.kind === 'spinner' ? 1.5 : 1);
     }
     if (events.some((e) => e.type === 'sink')) plop();

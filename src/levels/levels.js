@@ -9,7 +9,7 @@
 // the level.
 // ---------------------------------------------------------------------------
 
-import { wall, moat, bumper, spinner, jack } from './schema.js';
+import { wall, moat, bumper, spinner, jack, rail, sling, flipper, target } from './schema.js';
 
 const CATALOGUE = [
   {
@@ -346,6 +346,103 @@ const CATALOGUE = [
       bumper({ x: 0.22, y: 0.13, r: 0.065 }),
     ],
   },
+
+  // --- pinball set --------------------------------------------------------
+  //
+  // Built like tables: angled rails, slingshots, flippers and drop targets
+  // alongside the bumpers. The throw is the plunger.
+  {
+    id: 'the-arcade',
+    name: 'The Arcade',
+    par: 2,
+    // The classic table: three pop bumpers under the jack, slingshots waiting
+    // for whatever comes back down, and corner rails that turn a throw up the
+    // side in towards the middle.
+    jack: jack({ x: 0.5, y: 0.20 }),
+    obstacles: [
+      rail({ x1: 0.012, y1: 0.125, x2: 0.20, y2: 0.0075 }),
+      rail({ x1: 0.80, y1: 0.0075, x2: 0.988, y2: 0.125 }),
+      bumper({ x: 0.27, y: 0.32, r: 0.06 }),
+      bumper({ x: 0.73, y: 0.32, r: 0.06 }),
+      bumper({ x: 0.42, y: 0.43, r: 0.06 }),
+      sling({ x1: 0.14, y1: 0.60, x2: 0.27, y2: 0.70, x3: 0.14, y3: 0.70 }),
+      sling({ x1: 0.86, y1: 0.60, x2: 0.73, y2: 0.70, x3: 0.86, y3: 0.70 }),
+    ],
+  },
+  {
+    id: 'the-flippers',
+    name: 'The Flippers',
+    par: 2,
+    // One gap, between two flippers beating together. Through the middle is
+    // clean at any time; clip a paddle and it depends on the beat.
+    jack: jack({ x: 0.5, y: 0.22 }),
+    obstacles: [
+      rail({ x1: 0.012, y1: 0.40, x2: 0.20, y2: 0.47 }),
+      rail({ x1: 0.988, y1: 0.40, x2: 0.80, y2: 0.47 }),
+      flipper({ x: 0.20, y: 0.47, length: 0.21, rest: 0.5, up: -0.45 }),
+      flipper({ x: 0.80, y: 0.47, length: 0.21, rest: Math.PI - 0.5, up: Math.PI + 0.45 }),
+      bumper({ x: 0.24, y: 0.27, r: 0.05 }),
+      bumper({ x: 0.76, y: 0.27, r: 0.05 }),
+    ],
+  },
+  {
+    id: 'the-orbit',
+    name: 'The Orbit',
+    par: 1,
+    // The jack is shut off from below. Send it up the right-hand lane and let
+    // the corner rail carry it round the top.
+    jack: jack({ x: 0.36, y: 0.12 }),
+    obstacles: [
+      rail({ x1: 0.74, y1: 0.0075, x2: 0.988, y2: 0.1625 }),
+      rail({ x1: 0.012, y1: 0.13, x2: 0.20, y2: 0.0075 }),
+      rail({ x1: 0.62, y1: 0.22, x2: 0.62, y2: 0.50 }),
+      rail({ x1: 0.012, y1: 0.36, x2: 0.50, y2: 0.27 }),
+      bumper({ x: 0.30, y: 0.56, r: 0.05 }),
+    ],
+  },
+  {
+    id: 'the-targets',
+    name: 'Drop Targets',
+    par: 1,
+    // A bank of targets across the direct line. Each falls when struck and
+    // stays down for the end, so an early throw buys a lane -- for whoever
+    // throws next, which may not be you. The jack sits off centre so that the
+    // opening throw strikes at an angle and rolls clear; dead centre, it came
+    // straight back and blocked the lane it had just opened.
+    jack: jack({ x: 0.70, y: 0.18 }),
+    obstacles: [
+      target({ x: 0.120, y: 0.34, w: 0.132, h: 0.03 }),
+      target({ x: 0.262, y: 0.34, w: 0.132, h: 0.03 }),
+      target({ x: 0.404, y: 0.34, w: 0.132, h: 0.03 }),
+      target({ x: 0.546, y: 0.34, w: 0.132, h: 0.03 }),
+      target({ x: 0.688, y: 0.34, w: 0.132, h: 0.03 }),
+      bumper({ x: 0.24, y: 0.58, r: 0.05 }),
+      bumper({ x: 0.84, y: 0.58, r: 0.05 }),
+    ],
+  },
+  {
+    id: 'full-tilt',
+    name: 'Full Tilt',
+    par: 1,
+    // Everything at once: flippers, slingshots, bumpers, targets in front of
+    // the jack, and a drain down each side.
+    jack: jack({ x: 0.5, y: 0.14 }),
+    obstacles: [
+      rail({ x1: 0.012, y1: 0.125, x2: 0.20, y2: 0.0075 }),
+      rail({ x1: 0.80, y1: 0.0075, x2: 0.988, y2: 0.125 }),
+      target({ x: 0.298, y: 0.25, w: 0.12, h: 0.028 }),
+      target({ x: 0.440, y: 0.25, w: 0.12, h: 0.028 }),
+      target({ x: 0.582, y: 0.25, w: 0.12, h: 0.028 }),
+      bumper({ x: 0.20, y: 0.36, r: 0.055 }),
+      bumper({ x: 0.80, y: 0.36, r: 0.055 }),
+      flipper({ x: 0.20, y: 0.56, length: 0.21, rest: 0.5, up: -0.45 }),
+      flipper({ x: 0.80, y: 0.56, length: 0.21, rest: Math.PI - 0.5, up: Math.PI + 0.45 }),
+      moat({ x: 0.00, y: 0.62, w: 0.14, h: 0.14 }),
+      moat({ x: 0.86, y: 0.62, w: 0.14, h: 0.14 }),
+      sling({ x1: 0.17, y1: 0.68, x2: 0.27, y2: 0.76, x3: 0.17, y3: 0.76 }),
+      sling({ x1: 0.83, y1: 0.68, x2: 0.73, y2: 0.76, x3: 0.83, y3: 0.76 }),
+    ],
+  },
 ];
 
 // Campaign orders, kept separate from the catalogue so a level's placement is a
@@ -391,9 +488,37 @@ const CAMPAIGNS = {
     'the-needle',
     'the-causeway',
   ],
+  // The pinball set first, then everything from campaign 2.
+  3: [
+    'the-arcade',
+    'the-flippers',
+    'the-orbit',
+    'the-targets',
+    'full-tilt',
+    'the-cradle',
+    'the-brink',
+    'the-orchard',
+    'the-clock',
+    'the-ford',
+    'the-slalom',
+    'the-drawbridge',
+    'the-staircase',
+    'the-dogleg',
+    'the-side-door',
+    'the-vault',
+    'the-strand',
+    'the-gate',
+    'the-bank',
+    'the-mill',
+    'the-shelf',
+    'the-pinball',
+    'the-island',
+    'the-needle',
+    'the-causeway',
+  ],
 };
 
-export const CURRENT = 2;
+export const CURRENT = 3;
 
 const compiled = Object.fromEntries(Object.entries(CAMPAIGNS).map(([n, ids]) => [n, ids.map((id) => {
   const lv = CATALOGUE.find((l) => l.id === id);

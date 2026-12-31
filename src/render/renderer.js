@@ -302,15 +302,16 @@ const READY_ORIENTATION = [0.8, 0.36, 0.48, -0.6, 0.48, 0.64, 0, -0.8, 0.6];
 
 /** Scale the context about an obstacle's centre for the start-of-end pop-in. */
 function popIn(ctx, o, s) {
-  const cx = o.type === 'wall' || o.type === 'moat' ? o.x + o.w / 2 : o.x;
-  const cy = o.type === 'wall' || o.type === 'moat' ? o.y + o.h / 2 : o.y;
+  const box = o.w !== undefined, bar = o.x2 !== undefined;
+  const cx = box ? o.x + o.w / 2 : bar ? (o.x + o.x2) / 2 : o.x;
+  const cy = box ? o.y + o.h / 2 : bar ? (o.y + o.y2) / 2 : o.y;
   ctx.translate(cx, cy);
   ctx.scale(s, s);
   ctx.translate(-cx, -cy);
 }
 
 function drawObstacleShadow(ctx, o, index, fx) {
-  if (o.type === 'moat') return; // a moat is a hole, it casts nothing
+  if (o.type === 'moat' || o.down) return; // a hole, or lying flat: casts nothing
   const pop = introScale(fx, index);
   if (pop <= 0) return;
   ctx.save();
@@ -338,6 +339,10 @@ function drawObstacleShadow(ctx, o, index, fx) {
       ctx.fill();
       break;
     }
+    case 'rail': bar(ctx, o.x, o.y, o.x2, o.y2, o.thick, SHADOW.color); break;
+    case 'sling': slingPath(ctx, o); ctx.fill(); break;
+    case 'flipper': flipperPath(ctx, o); ctx.fill(); break;
+    case 'target': roundRect(ctx, o.x, o.y, o.w, o.h, o.cr); ctx.fill(); break;
   }
   ctx.restore();
 }
@@ -417,8 +422,95 @@ function drawObstacle(ctx, o, index, fx) {
       ctx.fill();
       break;
     }
+    case 'rail': {
+      bar(ctx, o.x, o.y, o.x2, o.y2, o.thick, THEME.railEdge);
+      bar(ctx, o.x - 1, o.y - 2, o.x2 - 1, o.y2 - 2, o.thick * 0.72, THEME.rail);
+      break;
+    }
+    case 'sling': {
+      const { flash } = bumpState(fx, o);
+      slingPath(ctx, o);
+      ctx.fillStyle = THEME.sling;
+      ctx.fill();
+      // The kicking face: a rubber band that bows out and lights when struck.
+      const mx = (o.x + o.x2) / 2, my = (o.y + o.y2) / 2;
+      const ox = mx - o.x3, oy = my - o.y3, l = Math.hypot(ox, oy) || 1;
+      const bow = 26 * flash;
+      ctx.strokeStyle = THEME.slingBand;
+      ctx.shadowColor = THEME.bumperGlow;
+      ctx.shadowBlur = 16 + 44 * flash;
+      ctx.lineWidth = o.thick;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(o.x, o.y);
+      ctx.quadraticCurveTo(mx + (ox / l) * bow, my + (oy / l) * bow, o.x2, o.y2);
+      ctx.stroke();
+      break;
+    }
+    case 'flipper': {
+      flipperPath(ctx, o);
+      ctx.fillStyle = THEME.flipper;
+      ctx.fill();
+      ctx.strokeStyle = THEME.flipperBand;
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.fillStyle = THEME.flipperBand;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.thick * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'target': {
+      roundRect(ctx, o.x, o.y, o.w, o.h, o.cr);
+      if (o.down) {
+        // Flush with the pitch: just the slot it dropped into.
+        ctx.fillStyle = 'rgba(6,46,42,0.16)';
+        ctx.fill();
+        break;
+      }
+      ctx.fillStyle = THEME.targetDark;
+      ctx.fill();
+      roundRect(ctx, o.x, o.y, o.w, o.h * 0.72, o.cr);
+      ctx.fillStyle = THEME.target;
+      ctx.fill();
+      break;
+    }
   }
   ctx.restore();
+}
+
+/** A round-ended bar between two points. */
+function bar(ctx, x1, y1, x2, y2, width, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+/** A slingshot's outline, rounded to match what a boule actually touches. */
+function slingPath(ctx, o) {
+  const p = [[o.x, o.y], [o.x2, o.y2], [o.x3, o.y3]];
+  const r = o.thick / 2;
+  const turn = Math.sign((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]));
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = p[(i + 2) % 3], b = p[i], c = p[(i + 1) % 3];
+    const inA = Math.atan2(b[1] - a[1], b[0] - a[0]) - (Math.PI / 2) * turn;
+    const outA = Math.atan2(c[1] - b[1], c[0] - b[0]) - (Math.PI / 2) * turn;
+    ctx.arc(b[0], b[1], r, inA, outA, turn < 0);
+  }
+  ctx.closePath();
+}
+
+function flipperPath(ctx, o) {
+  const c = Math.cos(o.angle), s = Math.sin(o.angle), r = o.thick / 2;
+  ctx.beginPath();
+  ctx.arc(o.x, o.y, r, o.angle + Math.PI / 2, o.angle - Math.PI / 2);
+  ctx.arc(o.x + c * o.length, o.y + s * o.length, r, o.angle - Math.PI / 2, o.angle + Math.PI / 2);
+  ctx.closePath();
 }
 
 /**

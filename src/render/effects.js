@@ -77,13 +77,15 @@ export function pushEvents(fx, events, world) {
         x: e.x, y: e.y, t: 0,
         life: 0.32 + 0.25 * e.strength,
         r0: 14, r1: 40 + 90 * e.strength,
-        color: e.kind === 'bumper' ? THEME.bumperGlow : 'rgba(255,255,255,0.75)',
+        color: e.kind === 'bumper' || e.kind === 'sling' ? THEME.bumperGlow : 'rgba(255,255,255,0.75)',
         width: 2 + 3 * e.strength,
       });
 
-      if (e.kind === 'bumper') {
-        fx.bumps.set(`${e.x},${e.y}`, { t: 0 });
+      if (e.kind === 'bumper' || e.kind === 'sling') {
+        fx.bumps.set(e.key || `${e.x},${e.y}`, { t: 0 });
         scatter(fx, e.x, e.y, 6, { speed: 520, life: 0.35, color: '#FFD9A0', size: 5, streak: 0.03 });
+      } else if (e.kind === 'target') {
+        scatter(fx, e.x, e.y, 12, { speed: 480, life: 0.45, color: THEME.target, size: 7, drag: 4 });
       } else if (e.kind === 'ball') {
         // A really hard clack is felt through the whole pitch.
         if (e.strength > 0.7) fx.shake = Math.max(fx.shake, 9 * e.strength);

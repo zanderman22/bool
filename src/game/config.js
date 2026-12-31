@@ -56,6 +56,9 @@ export const PHYSICS = {
   maxSpeed: 3200,
 };
 
+/** A flipper's swing, in seconds: snap up, hold, fall back, then rest. */
+export const FLIP = { up: 0.14, hold: 0.12, down: 0.34 };
+
 export const BALL = { r: 32, jackR: 18 };
 
 export const RULES = {

@@ -50,7 +50,7 @@ long delisted, so the finer rules here follow real pétanque:
 ```
 src/core/      seeded RNG, maths helpers
 src/game/      config, world (physics), match (rules), scoring, predict
-src/levels/    level primitives + the level set as data
+src/levels/    level primitives (including the pinball parts) + the level set as data
 src/render/    canvas renderer, theme, effects
 src/ui/        HUD and screens
 src/input/     swipe aiming
