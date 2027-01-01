@@ -9,7 +9,7 @@
 // the level.
 // ---------------------------------------------------------------------------
 
-import { wall, moat, bumper, spinner, jack, rail, sling, flipper, target } from './schema.js';
+import { wall, moat, bumper, spinner, jack, rail, sling, flipper, target, arch } from './schema.js';
 
 const CATALOGUE = [
   {
@@ -443,6 +443,40 @@ const CATALOGUE = [
       sling({ x1: 0.83, y1: 0.68, x2: 0.73, y2: 0.76, x3: 0.83, y3: 0.76 }),
     ],
   },
+
+  // --- special edition ----------------------------------------------------
+  {
+    id: 'grand-soleil',
+    name: 'Grand Soleil',
+    par: 1,
+    // A full pinball table with its own artwork (src/render/table.js) and a
+    // slicker surface, so a boule keeps running and bouncing far longer than
+    // on the ordinary pitch. The sun in the artwork is the scoring ring: its
+    // centre is the jack and its edge is SOLO.radius, so move them together.
+    art: 'soleil',
+    surface: { damping: 0.48, rollingDecel: 130, wallBounce: 0.74 },
+    jack: jack({ x: 0.5, y: 0.13 }),
+    obstacles: [
+      arch(),
+      bumper({ x: 0.31, y: 0.315, r: 0.064 }),
+      bumper({ x: 0.69, y: 0.315, r: 0.064 }),
+      bumper({ x: 0.50, y: 0.415, r: 0.064 }),
+      target({ x: 0.3750, y: 0.245, w: 0.075, h: 0.018 }),
+      target({ x: 0.4625, y: 0.245, w: 0.075, h: 0.018 }),
+      target({ x: 0.5500, y: 0.245, w: 0.075, h: 0.018 }),
+      // The orbit lanes, each with a gate spinning at its mouth.
+      rail({ x1: 0.155, y1: 0.36, x2: 0.155, y2: 0.47 }),
+      rail({ x1: 0.845, y1: 0.36, x2: 0.845, y2: 0.47 }),
+      spinner({ x: 0.155, y: 0.535, length: 0.11, thick: 0.018, rps: -0.7 }),
+      spinner({ x: 0.845, y: 0.535, length: 0.11, thick: 0.018, rps: 0.7 }),
+      sling({ x1: 0.14, y1: 0.625, x2: 0.25, y2: 0.70, x3: 0.14, y3: 0.69 }),
+      sling({ x1: 0.86, y1: 0.625, x2: 0.75, y2: 0.70, x3: 0.86, y3: 0.69 }),
+      flipper({ x: 0.19, y: 0.755, length: 0.17, rest: 0.42, up: -0.45, period: 1.5 }),
+      flipper({ x: 0.81, y: 0.755, length: 0.17, rest: Math.PI - 0.42, up: Math.PI + 0.45, period: 1.5 }),
+      moat({ x: 0.00, y: 0.79, w: 0.10, h: 0.08 }),
+      moat({ x: 0.90, y: 0.79, w: 0.10, h: 0.08 }),
+    ],
+  },
 ];
 
 // Campaign orders, kept separate from the catalogue so a level's placement is a
@@ -516,9 +550,38 @@ const CAMPAIGNS = {
     'the-needle',
     'the-causeway',
   ],
+  // The special edition table first, then campaign 3.
+  4: [
+    'grand-soleil',
+    'the-arcade',
+    'the-flippers',
+    'the-orbit',
+    'the-targets',
+    'full-tilt',
+    'the-cradle',
+    'the-brink',
+    'the-orchard',
+    'the-clock',
+    'the-ford',
+    'the-slalom',
+    'the-drawbridge',
+    'the-staircase',
+    'the-dogleg',
+    'the-side-door',
+    'the-vault',
+    'the-strand',
+    'the-gate',
+    'the-bank',
+    'the-mill',
+    'the-shelf',
+    'the-pinball',
+    'the-island',
+    'the-needle',
+    'the-causeway',
+  ],
 };
 
-export const CURRENT = 3;
+export const CURRENT = 4;
 
 const compiled = Object.fromEntries(Object.entries(CAMPAIGNS).map(([n, ids]) => [n, ids.map((id) => {
   const lv = CATALOGUE.find((l) => l.id === id);

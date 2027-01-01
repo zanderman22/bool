@@ -68,6 +68,13 @@ export const target = ({ x, y, w, h, cr = 0.01 }) => ({
   type: 'target', x: X(x), y: Y(y), w: X(w), h: Y(h), cr: S(cr), down: false,
 });
 
+/**
+ * The curved top of a pinball table: the boule is kept inside a half circle
+ * whose ends meet the side boards at height `y`. Needs no radius -- it always
+ * spans the full width of the pitch.
+ */
+export const arch = () => ({ type: 'arch', x: PITCH.W / 2, y: PITCH.W / 2, r: PITCH.W / 2 });
+
 export const jack = ({ x, y }) => ({ x: X(x), y: Y(y) });
 
 /**
@@ -83,7 +90,7 @@ export function validateLevel(level) {
     if (level.jack.y < 0 || level.jack.y > PITCH.H) errs.push(`${level.id}: jack y out of pitch`);
   }
   for (const [i, o] of (level.obstacles || []).entries()) {
-    if (!['wall', 'moat', 'bumper', 'spinner', 'rail', 'sling', 'flipper', 'target'].includes(o.type)) {
+    if (!['wall', 'moat', 'bumper', 'spinner', 'rail', 'sling', 'flipper', 'target', 'arch'].includes(o.type)) {
       errs.push(`${level.id}: obstacle ${i} has unknown type "${o.type}"`);
     }
     if (o.type === 'spinner' && o.length <= o.thick) {

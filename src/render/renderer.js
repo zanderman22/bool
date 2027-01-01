@@ -12,6 +12,7 @@ import { PITCH, BALL, THROW_LINE, SOLO } from '../game/config.js';
 import { THEME, ownerColor } from './theme.js';
 import { drawEffects, bumpState, shiverOffset, TRAIL, pullOffset, slingRecoil, shakeOffset, introScale, introSweep } from './effects.js';
 import { drawReveal } from './reveal.js';
+import { drawTable, drawTableGlass, polishBall } from './table.js';
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -56,13 +57,17 @@ export function createRenderer(canvas) {
     const shake = shakeOffset(fx);
     if (shake) ctx.translate(shake.x, shake.y);
 
-    drawPitch(ctx, introSweep(fx));
+    const table = match.level.art;
+    if (table) drawTable(ctx, match, fx, scale * dpr);
+    else drawPitch(ctx, introSweep(fx));
     if (match.mode === 'solo') drawSoloRing(ctx, match);
     drawThrowLine(ctx);
     // Shadows first, so everything that stands on the pitch sits above them.
     const obstacles = match.world.obstacles;
-    obstacles.forEach((o, i) => drawObstacleShadow(ctx, o, i, fx));
-    obstacles.forEach((o, i) => drawObstacle(ctx, o, i, fx));
+    if (!table) {
+      obstacles.forEach((o, i) => drawObstacleShadow(ctx, o, i, fx));
+      obstacles.forEach((o, i) => drawObstacle(ctx, o, i, fx));
+    }
     drawLeadRing(ctx, fx.lead);
     if (aim && aim.active) drawAim(ctx, aim);
     // While aiming, the waiting boule is drawn back against the sling.
@@ -73,6 +78,10 @@ export function createRenderer(canvas) {
     for (const b of match.world.balls) drawTrail(ctx, b, fx);
     for (const b of match.world.balls) drawBallShadow(ctx, b);
     for (const b of match.world.balls) drawBall(ctx, b, fx);
+    if (table) {
+      for (const b of match.world.balls) polishBall(ctx, b);
+      drawTableGlass(ctx);
+    }
     drawReveal(ctx, reveal);
 
     ctx.restore();

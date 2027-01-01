@@ -16,10 +16,18 @@ import { clamp, len } from '../core/vec.js';
 
 let nextBallId = 1;
 
+const PITCH_SURFACE = {
+  damping: PHYSICS.damping,
+  rollingDecel: PHYSICS.rollingDecel,
+  wallBounce: PHYSICS.wallBounce,
+};
+
 export function createWorld(level) {
   return {
     tick: 0,
     levelId: level.id,
+    // How the table plays: the usual pitch unless the level brings its own.
+    surface: { ...PITCH_SURFACE, ...level.surface },
     // Spinner angles mutate, so obstacles are copied rather than shared.
     obstacles: level.obstacles.map((o) => ({ ...o })),
     balls: [],
@@ -52,6 +60,7 @@ export function cloneWorld(w) {
   return {
     tick: w.tick,
     levelId: w.levelId,
+    surface: w.surface,
     obstacles: w.obstacles.map((o) => ({ ...o })),
     balls: w.balls.map((b) => ({ ...b })),
     events: [],
@@ -107,7 +116,7 @@ function substep(w, h) {
     if (b.state === 'sinking') { advanceSink(b, h); continue; }
     if (b.state !== 'live') continue;
 
-    applyDecay(b, h);
+    applyDecay(b, h, w.surface);
     b.x += b.vx * h;
     b.y += b.vy * h;
 
@@ -122,6 +131,7 @@ function substep(w, h) {
         case 'sling':   collideSling(w, b, o); break;
         case 'flipper': collideFlipper(w, b, o); break;
         case 'target':  collideTarget(w, b, o); break;
+        case 'arch':    collideArch(w, b, o); break;
       }
     }
 
@@ -139,12 +149,12 @@ function substep(w, h) {
   }
 }
 
-function applyDecay(b, h) {
+function applyDecay(b, h, surface) {
   const sp = len(b.vx, b.vy);
   if (sp === 0) return;
   // Viscous term first, then constant rolling deceleration. The constant term
   // is what actually stops the ball; damping alone decays asymptotically.
-  const decayed = sp * Math.exp(-PHYSICS.damping * h) - PHYSICS.rollingDecel * h;
+  const decayed = sp * Math.exp(-surface.damping * h) - surface.rollingDecel * h;
   if (decayed <= 0) { b.vx = 0; b.vy = 0; return; }
   const k = decayed / sp;
   b.vx *= k; b.vy *= k;
@@ -199,10 +209,10 @@ function capSpeed(b) {
 }
 
 function collideBounds(w, b) {
-  if (b.x < b.r)            resolveStatic(w, b, 1, 0, b.r - b.x, PHYSICS.wallBounce, 0, 0, 'bound');
-  if (b.x > PITCH.W - b.r)  resolveStatic(w, b, -1, 0, b.x - (PITCH.W - b.r), PHYSICS.wallBounce, 0, 0, 'bound');
-  if (b.y < b.r)            resolveStatic(w, b, 0, 1, b.r - b.y, PHYSICS.wallBounce, 0, 0, 'bound');
-  if (b.y > PITCH.H - b.r)  resolveStatic(w, b, 0, -1, b.y - (PITCH.H - b.r), PHYSICS.wallBounce, 0, 0, 'bound');
+  if (b.x < b.r)            resolveStatic(w, b, 1, 0, b.r - b.x, w.surface.wallBounce, 0, 0, 'bound');
+  if (b.x > PITCH.W - b.r)  resolveStatic(w, b, -1, 0, b.x - (PITCH.W - b.r), w.surface.wallBounce, 0, 0, 'bound');
+  if (b.y < b.r)            resolveStatic(w, b, 0, 1, b.r - b.y, w.surface.wallBounce, 0, 0, 'bound');
+  if (b.y > PITCH.H - b.r)  resolveStatic(w, b, 0, -1, b.y - (PITCH.H - b.r), w.surface.wallBounce, 0, 0, 'bound');
 }
 
 /** Ball vs rounded rectangle. */
@@ -231,7 +241,7 @@ function collideWall(w, b, o) {
     ny = m === top ? -1 : m === bottom ? 1 : 0;
     d = 0;
   }
-  resolveStatic(w, b, nx, ny, reach - d, PHYSICS.wallBounce, 0, 0, 'wall');
+  resolveStatic(w, b, nx, ny, reach - d, w.surface.wallBounce, 0, 0, 'wall');
 }
 
 function collideBumper(w, b, o) {
@@ -290,7 +300,7 @@ function collideSpinner(w, b, o) {
   const svx = -o.omega * ry;
   const svy = o.omega * rx;
 
-  resolveStatic(w, b, nx, ny, reach - d, PHYSICS.wallBounce, svx, svy, 'spinner');
+  resolveStatic(w, b, nx, ny, reach - d, w.surface.wallBounce, svx, svy, 'spinner');
 }
 
 // --- pinball parts ---------------------------------------------------------
@@ -327,7 +337,7 @@ function touchBar(b, x1, y1, x2, y2, rad) {
 
 function collideBar(w, b, x1, y1, x2, y2, rad, kind) {
   const c = touchBar(b, x1, y1, x2, y2, rad);
-  if (c) resolveStatic(w, b, c.nx, c.ny, c.pen, PHYSICS.wallBounce, 0, 0, kind);
+  if (c) resolveStatic(w, b, c.nx, c.ny, c.pen, w.surface.wallBounce, 0, 0, kind);
 }
 
 /** The face kicks exactly as a bumper does; the other two edges are plain. */
@@ -357,8 +367,17 @@ function collideFlipper(w, b, o) {
   const c = touchBar(b, o.x, o.y, x2, y2, o.thick / 2);
   if (!c) return;
   // The paddle's own speed at the contact point: v = omega x r.
-  resolveStatic(w, b, c.nx, c.ny, c.pen, PHYSICS.wallBounce,
+  resolveStatic(w, b, c.nx, c.ny, c.pen, w.surface.wallBounce,
     -o.omega * (c.py - o.y), o.omega * (c.px - o.x), 'flipper');
+}
+
+/** Kept inside the half circle; below its ends the side boards take over. */
+function collideArch(w, b, o) {
+  if (b.y >= o.y) return;
+  const dx = o.x - b.x, dy = o.y - b.y;
+  const d = len(dx, dy);
+  const pen = d - (o.r - b.r);
+  if (pen > 0) resolveStatic(w, b, dx / d, dy / d, pen, w.surface.wallBounce, 0, 0, 'rail');
 }
 
 function collideTarget(w, b, o) {

@@ -29,6 +29,8 @@ export function createEffects() {
     // Screen-shake, in pitch units, decaying. `calm` (reduced motion) forbids it.
     shake: 0,
     calm: false,
+    // Bounces so far this throw, for the counter on a pinball table.
+    bounces: 0, bounceKey: '',
     // Start-of-end intro: obstacles pop in one after another. t in seconds.
     intro: { t: 99 },
     // Who holds the point, smoothed for drawing. `owner` is 0 when nobody does.
@@ -66,11 +68,19 @@ function struckWall(world, x, y) {
   return best;
 }
 
+/** Kicking parts report the contact and then the kick: count those once. */
+const KICKS = new Set(['bumper', 'sling', 'target']);
+function countBounces(fx, events) {
+  const hits = events.filter((e) => e.type === 'hit');
+  hits.forEach((e, i) => { if (!KICKS.has(hits[i + 1]?.kind)) fx.bounces++; });
+}
+
 /**
  * Turn this frame's collision events into effects, then drain them. `world`
  * is only read, to find which obstacle an event belongs to.
  */
 export function pushEvents(fx, events, world) {
+  countBounces(fx, events);
   for (const e of events) {
     if (e.type === 'hit') {
       ring(fx, {

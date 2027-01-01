@@ -7,8 +7,8 @@
 // impossible, or just right.
 
 import { PITCH, PHYSICS, RULES, SHOT, THROW_LINE, BALL, SOLO } from '../src/game/config.js';
-import { createWorld, addBall, stepWorld, isSettled, findJack } from '../src/game/world.js';
-import { validateLevel, rail, sling, flipper, target } from '../src/levels/schema.js';
+import { createWorld, cloneWorld, addBall, stepWorld, isSettled, findJack } from '../src/game/world.js';
+import { validateLevel, rail, sling, flipper, target, arch } from '../src/levels/schema.js';
 import { LEVELS, levelAt } from '../src/levels/levels.js';
 import { scoreEnd, scoreSolo } from '../src/game/scoring.js';
 import { createMatch, applyShot, replay, nextThrower, updateMatch, nextEnd } from '../src/game/match.js';
@@ -53,6 +53,13 @@ test('campaign 1 is frozen, so replay links made on it keep their levels', () =>
   eq(Array.from({ length: 11 }, (_, i) => levelAt(i, 1).id).join(' '),
     'the-vault the-strand the-gate the-bank the-mill the-shelf the-pinball the-island the-needle the-causeway the-vault',
     'a shipped campaign order changed');
+});
+
+test('campaign 3 is frozen too', () => {
+  eq(Array.from({ length: 6 }, (_, i) => levelAt(i, 3).id).join(' '),
+    'the-arcade the-flippers the-orbit the-targets full-tilt the-cradle',
+    'a shipped campaign order changed');
+  eq(levelAt(25, 3).id, 'the-arcade', 'and still loops after 25');
 });
 
 test('campaign 2 is frozen too', () => {
@@ -271,6 +278,26 @@ test('a flipper keeps its beat and never drifts', () => {
   }
   assert(lo >= -0.4501 && lo < -0.4, `reaches up (${lo})`);
   assert(hi <= 0.5001 && hi > 0.45, `returns to rest (${hi})`);
+});
+
+test('an arch keeps the boule inside its curve and lets it run round', () => {
+  const level = LEVELS.find((l) => l.art);
+  const w = createWorld({ id: 'arch', surface: level.surface, obstacles: [arch()] });
+  const b = addBall(w, { x: 40, y: 700, vx: 0, vy: -2400, owner: 1 });
+  let far = 0;
+  while (!isSettled(w)) {
+    stepWorld(w);
+    far = Math.max(far, b.x);
+    if (b.y < 500) assert(Math.hypot(b.x - 500, b.y - 500) <= 500 - b.r + 0.01, 'escaped the arch');
+  }
+  assert(far > 800, `carried over to the far side (x=${far.toFixed(0)})`);
+});
+
+test('a slick surface belongs to its level and survives copying the world', () => {
+  const level = LEVELS.find((l) => l.art);
+  const w = createWorld(level);
+  eq(cloneWorld(w).surface.damping, level.surface.damping, 'copied');
+  eq(createWorld(LEVELS.find((l) => !l.art)).surface.damping, PHYSICS.damping, 'other levels keep the usual pitch');
 });
 
 test('a drop target stays down for the end and is back up for the next', () => {
@@ -567,7 +594,7 @@ test('a malformed replay link is rejected, not half-read', () => {
   eq(decodeReplay('AAAA'), null, 'too short');
   const good = encodeReplay(scriptedMatch(1));
   eq(decodeReplay(good.slice(0, -5)), null, 'truncated');
-  eq(decodeReplay('B' + good.slice(1)), null, 'wrong version');
+  eq(decodeReplay('_' + good.slice(1)), null, 'wrong version');
   eq(decodeReplay(null), null, 'not a string');
 });
 
